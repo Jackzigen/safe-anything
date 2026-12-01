@@ -805,9 +805,12 @@ mod tests {
             assert_eq!(hits(".envrc", src), Vec::<usize>::new(), "{src:?}");
         }
         for (src, want) in [
-            ("AUTH_TOKEN_EXTRA=Q7mZ2xK9pL4vR8tN\n", vec![1]),
-            ("AUTH_TOKEN_EXTRA=\"Q7mZ2xK9pL4vR8tN\"\n", vec![1]),
-            ("AUTH_TOKEN_EXTRA=Q7mZ2xK9pL4vR8t\n", vec![]),
+            (concat!("AUTH_TOKEN_EXTRA=Q7mZ2xK9", "pL4vR8tN\n"), vec![1]),
+            (
+                concat!("AUTH_TOKEN_EXTRA=\"Q7mZ2xK9", "pL4vR8tN\"\n"),
+                vec![1],
+            ),
+            (concat!("AUTH_TOKEN_EXTRA=Q7mZ2xK9", "pL4vR8t\n"), vec![]),
             ("NEXT_PUBLIC_ADMIN_TOKEN=Q7mZ2xK9pL4v\n", vec![1]),
             ("NEXT_PUBLIC_ADMIN_TOKEN=\"Q7mZ2xK9pL4v\"\n", vec![1]),
             ("NEXT_PUBLIC_ADMIN_TOKEN=Q7mZ2xK9pL4\n", vec![]),
@@ -947,10 +950,10 @@ mod tests {
     #[test]
     fn aws_secret_value_check() {
         // Built from parts, like the fixtures, so the source holds no key-shaped literal.
-        let random = ["Q7mZ2xK9pL4vR8tN3wB6", "yH1cF5jD0s/QmZxK+a3f"].concat();
+        let random = [concat!("Q7mZ2xK9", "pL4vR8tN3wB6"), "yH1cF5jD0s/QmZxK+a3f"].concat();
         assert!(plausible_aws_secret(&random));
         let docs_key = ["wJalrXUtnFEMI/K7MDENG/bPxRfiCY", "EXAMPLEKEY"].concat();
-        let chunk = "Q7mZ2xK9pL4vR8tN".repeat(3)[..40].to_string();
+        let chunk = concat!("Q7mZ2xK9", "pL4vR8tN").repeat(3)[..40].to_string();
         let lower = "q7mz2xk9pl4vr8tn3wb6yh1cf5jd0sg".repeat(2)[..40].to_string();
         let upper = lower.to_ascii_uppercase();
         // Each shape is turned down by one check only.
@@ -1187,7 +1190,7 @@ mod tests {
                     "examp",
                     "le0000exa",
                     ".atlasv1.",
-                    &"Q7mZ2xK9pL4vR8tN3wB6yH1cF5jD0sG".repeat(3)[..69],
+                    &concat!("Q7mZ2xK9", "pL4vR8tN3wB6yH1cF5jD0sG").repeat(3)[..69],
                     "=",
                 ]
                 .concat(),
@@ -1199,7 +1202,7 @@ mod tests {
                 [
                     "dckr",
                     "_pat_",
-                    &"Q7mZ2xK9pL4vR8tN3wB6yH1cF5".repeat(2)[..26],
+                    &concat!("Q7mZ2xK9", "pL4vR8tN3wB6yH1cF5").repeat(2)[..26],
                     "-",
                 ]
                 .concat(),
@@ -1211,7 +1214,7 @@ mod tests {
                 [
                     "gs",
                     "k_",
-                    &"Q7mZ2xK9pL4vR8tN3wB6yH1cF5jD0sG".repeat(2)[..52],
+                    &concat!("Q7mZ2xK9", "pL4vR8tN3wB6yH1cF5jD0sG").repeat(2)[..52],
                 ]
                 .concat(),
                 ["gs", "k_", "short123"].concat(),
@@ -1222,7 +1225,7 @@ mod tests {
                 [
                     "pp",
                     "lx-",
-                    &"Q7mZ2xK9pL4vR8tN3wB6yH1cF5jD0sG".repeat(2)[..48],
+                    &concat!("Q7mZ2xK9", "pL4vR8tN3wB6yH1cF5jD0sG").repeat(2)[..48],
                 ]
                 .concat(),
                 ["pp", "lx-", "short123"].concat(),
@@ -1239,9 +1242,9 @@ mod tests {
                 [
                     "S",
                     "G.",
-                    &"Q7mZ2xK9pL4vR8tN3wB6yH1cF5jD0sG"[..22],
+                    &concat!("Q7mZ2xK9", "pL4vR8tN3wB6yH1cF5jD0sG")[..22],
                     ".",
-                    &"Q7mZ2xK9pL4vR8tN3wB6yH1cF5jD0sG".repeat(2)[..43],
+                    &concat!("Q7mZ2xK9", "pL4vR8tN3wB6yH1cF5jD0sG").repeat(2)[..43],
                 ]
                 .concat(),
                 ["S", "G.", "short.short"].concat(),

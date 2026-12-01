@@ -306,12 +306,15 @@ fn envrc_shell_assignment_with_a_semicolon_is_reported() {
 
 #[test]
 fn unquoted_env_values_count_the_first_character() {
-    let s = scan_one(".env", "AUTH_TOKEN_EXTRA=Q7mZ2xK9pL4vR8tN\n");
+    let s = scan_one(".env", concat!("AUTH_TOKEN_EXTRA=Q7mZ2xK9", "pL4vR8tN\n"));
     assert!(s.has("secret.env-file"), "{}", s.raw);
     assert!(!s.raw.contains("pL4vR8tN"), "{}", s.raw);
-    let s = scan_one(".env", "AUTH_TOKEN_EXTRA=\"Q7mZ2xK9pL4vR8tN\"\n");
+    let s = scan_one(
+        ".env",
+        concat!("AUTH_TOKEN_EXTRA=\"Q7mZ2xK9", "pL4vR8tN\"\n"),
+    );
     assert!(s.has("secret.env-file"), "{}", s.raw);
-    let s = scan_one(".env", "AUTH_TOKEN_EXTRA=Q7mZ2xK9pL4vR8t\n");
+    let s = scan_one(".env", concat!("AUTH_TOKEN_EXTRA=Q7mZ2xK9", "pL4vR8t\n"));
     assert!(!s.has("secret.env-file"), "{}", s.raw);
     let s = scan_one(".env", "NEXT_PUBLIC_ADMIN_TOKEN=Q7mZ2xK9pL4v\n");
     assert!(s.has("secret.env-file"), "{}", s.raw);
