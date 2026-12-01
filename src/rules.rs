@@ -18,6 +18,9 @@ pub struct FileInfo {
     pub name: String,
     pub ext: String,
     under_tests: bool,
+    /// The last two folder names of the scan root, so a scan that starts inside `.codex` or
+    /// `.github` still knows the folder the file is in.
+    root_tail: String,
 }
 
 impl FileInfo {
@@ -32,6 +35,21 @@ impl FileInfo {
             name,
             ext,
             under_tests: false,
+            root_tail: String::new(),
+        }
+    }
+
+    pub fn in_root(mut self, tail: String) -> Self {
+        self.root_tail = tail;
+        self
+    }
+
+    /// The path with the scan root's last two folders in front of it.
+    pub fn rooted(&self) -> std::borrow::Cow<'_, str> {
+        if self.root_tail.is_empty() {
+            std::borrow::Cow::Borrowed(&self.rel)
+        } else {
+            std::borrow::Cow::Owned(format!("{}/{}", self.root_tail, self.rel))
         }
     }
 
@@ -61,7 +79,8 @@ impl FileInfo {
     }
 
     pub fn under(&self, dir: &str) -> bool {
-        self.rel.starts_with(dir) || self.rel.contains(&format!("/{dir}"))
+        let path = self.rooted();
+        path.starts_with(dir) || path.contains(&format!("/{dir}"))
     }
 }
 
@@ -80,6 +99,23 @@ fn is_test_dir(name: &str) -> bool {
         "mocks",
     ];
     DIRS.contains(&name.to_ascii_lowercase().as_str())
+}
+
+/// The names of the last two folders of the scan root, joined with `/`.
+pub fn root_tail(base: &Path) -> String {
+    let abs = std::fs::canonicalize(base)
+        .or_else(|_| std::env::current_dir().map(|cwd| cwd.join(base)))
+        .unwrap_or_else(|_| base.to_path_buf());
+    let mut names: Vec<String> = abs
+        .components()
+        .filter_map(|c| match c {
+            std::path::Component::Normal(n) => Some(n.to_string_lossy().into_owned()),
+            _ => None,
+        })
+        .collect();
+    let keep = names.len().saturating_sub(2);
+    names.drain(..keep);
+    names.join("/")
 }
 
 /// Whether the scan root is inside a test folder: one of its own folders, or one above it up to
@@ -698,12 +734,57 @@ fn render_redacted_line(raw: &str, raw_start: usize, lr: &LineRedactions) -> Str
     unreachable!("MAX_ROUNDS > 0")
 }
 
-/// How long a secret may be for its other copies on the line to be looked for.
+/// Secrets up to this long are looked up by length; longer ones by their first bytes.
 const COPY_NEEDLE_MAX: usize = 64;
 
+/// The byte ranges of `hay` that equal one of `needles`: one pass per needle length up to
+/// `COPY_NEEDLE_MAX`, and one pass for the longer ones, which are found by their first
+/// `COPY_NEEDLE_MAX` bytes and then compared in full, within a budget so a line of near-copies
+/// cannot make the work grow with the product of its size and the number of secrets.
+fn copies_of(hay: &str, needles: &std::collections::HashSet<&str>) -> Vec<(usize, usize)> {
+    let lengths: std::collections::BTreeSet<usize> = needles
+        .iter()
+        .map(|n| n.len())
+        .filter(|&len| len <= COPY_NEEDLE_MAX)
+        .collect();
+    let mut long: HashMap<&[u8], Vec<&str>> = HashMap::new();
+    for &n in needles.iter().filter(|n| n.len() > COPY_NEEDLE_MAX) {
+        long.entry(&n.as_bytes()[..COPY_NEEDLE_MAX])
+            .or_default()
+            .push(n);
+    }
+    let mut budget = hay.len().saturating_mul(16).saturating_add(4096);
+    let mut found = Vec::new();
+    for (i, _) in hay.char_indices() {
+        for &len in &lengths {
+            if let Some(slice) = hay.get(i..i + len)
+                && needles.contains(slice)
+            {
+                found.push((i, i + len));
+            }
+        }
+        if long.is_empty() {
+            continue;
+        }
+        let Some(head) = hay.as_bytes().get(i..i + COPY_NEEDLE_MAX) else {
+            continue;
+        };
+        for &n in long.get(head).into_iter().flatten() {
+            if budget < n.len() {
+                break;
+            }
+            budget -= n.len();
+            if hay[i..].starts_with(n) {
+                found.push((i, i + n.len()));
+            }
+        }
+    }
+    found
+}
+
 /// The whole line with every recorded secret masked, for the baseline fingerprint: no length limit
-/// and, unlike the snippet, no JSON-escaped copies; plain copies of a secret and of the values in
-/// `literals` are masked too, found in one pass per secret length.
+/// and every copy of a secret and of the values in `literals` masked too, plain or spelled with
+/// JSON escapes (`\/`, `\uXXXX`).
 fn mask_line(raw: &str, raw_start: usize, lr: &LineRedactions) -> String {
     let raw_end = raw_start + raw.len();
     let mut spans: Vec<Redact> = Vec::new();
@@ -721,21 +802,21 @@ fn mask_line(raw: &str, raw_start: usize, lr: &LineRedactions) -> String {
         }
     }
     needles.extend(lr.literals.iter().map(String::as_str));
-    needles.retain(|n| !n.is_empty() && n.len() <= COPY_NEEDLE_MAX);
-    let lengths: std::collections::BTreeSet<usize> = needles.iter().map(|n| n.len()).collect();
-    for (i, _) in raw.char_indices() {
-        for &len in &lengths {
-            if let Some(found) = raw.get(i..i + len)
-                && needles.contains(found)
-            {
-                spans.push(Redact {
-                    start: i,
-                    end: i + len,
-                    keep_prefix: true,
-                });
-            }
-        }
+    needles.retain(|n| !n.is_empty());
+    let mut copies = copies_of(raw, &needles);
+    if !needles.is_empty() && raw.contains('\\') {
+        let (decoded, starts, ends) = decode_json_escapes(raw);
+        copies.extend(
+            copies_of(&decoded, &needles)
+                .into_iter()
+                .map(|(from, to)| (starts[from], ends[to - 1])),
+        );
     }
+    spans.extend(copies.into_iter().map(|(start, end)| Redact {
+        start,
+        end,
+        keep_prefix: true,
+    }));
     if let Some(tail_abs) = lr.tail_from {
         let start = tail_abs.clamp(raw_start, raw_end) - raw_start;
         if start < raw.len() {
@@ -917,6 +998,7 @@ pub fn check(file: &FileInfo, src: &str, include_tests: bool) -> Vec<Finding> {
                 }
             }
             if c.rule.family == Family::Mobile
+                && file.ext_in(&["xml", "plist"])
                 && html_comments
                     .get_or_insert_with(|| html_comment_ranges(src))
                     .iter()
@@ -1079,6 +1161,9 @@ pub fn check(file: &FileInfo, src: &str, include_tests: bool) -> Vec<Finding> {
                     };
                     render_redacted_line(raw, raw_start, lr)
                 });
+                if VALUE_REDACTED.contains(&f.rule.as_str()) && f.snippet != *snippet {
+                    f.legacy_snippet = std::mem::take(&mut f.snippet);
+                }
                 f.snippet.clone_from(snippet);
             }
         }
@@ -1157,7 +1242,23 @@ fn is_prose(file: &FileInfo, line: &str) -> bool {
 mod tests {
     use super::*;
 
-    fn temp_tree(dirs: &[&str]) -> std::path::PathBuf {
+    struct TempTree(std::path::PathBuf);
+
+    impl std::ops::Deref for TempTree {
+        type Target = std::path::Path;
+
+        fn deref(&self) -> &std::path::Path {
+            &self.0
+        }
+    }
+
+    impl Drop for TempTree {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.0);
+        }
+    }
+
+    fn temp_tree(dirs: &[&str]) -> TempTree {
         use std::sync::atomic::{AtomicUsize, Ordering};
         static COUNTER: AtomicUsize = AtomicUsize::new(0);
         let nanos = std::time::SystemTime::now()
@@ -1172,7 +1273,7 @@ mod tests {
         for d in dirs {
             std::fs::create_dir_all(root.join(d)).unwrap();
         }
-        root
+        TempTree(root)
     }
 
     #[test]
@@ -1184,7 +1285,6 @@ mod tests {
         assert!(root_in_tests(&root.join("tests")));
         assert!(root_in_tests(&root.join("tests/fixtures")));
         assert!(root_in_tests(&root.join("tests/fixtures/x")));
-        std::fs::remove_dir_all(&root).unwrap();
     }
 
     #[test]
@@ -1194,7 +1294,6 @@ mod tests {
         assert!(!root_in_tests(&base.join("plain/tests/inner")));
         assert!(root_in_tests(&base.join("plain/tests")));
         assert!(root_in_tests(&base.join("tests")));
-        std::fs::remove_dir_all(&base).unwrap();
     }
 
     #[test]
@@ -1909,6 +2008,18 @@ mod tests {
     }
 
     #[test]
+    fn an_unclosed_html_comment_marker_in_source_hides_nothing() {
+        let src = "val s = \"<!--\"\nwebView.addJavascriptInterface(Bridge(), \"b\")\n";
+        for name in ["A.kt", "A.java"] {
+            let found = check(&FileInfo::new(name), src, false);
+            assert!(
+                found.iter().any(|f| f.rule == "mobile.webview-js-bridge"),
+                "{name}: {found:?}"
+            );
+        }
+    }
+
+    #[test]
     fn the_fingerprint_covers_the_whole_line_and_masks_secrets() {
         let file = FileInfo::new("a.js");
         let long = |tail: &str| format!("eval(x); // {}{tail}\n", "x".repeat(200));
@@ -1938,5 +2049,35 @@ mod tests {
             first[0].fingerprint,
             sha256_hex("password = \"correct-horse-9\"")
         );
+    }
+
+    #[test]
+    fn the_fingerprint_masks_long_and_json_escaped_copies() {
+        let py = FileInfo::new("a.py");
+        let long = |middle: &str| {
+            let value = format!("correct-horse-{}{middle}", "a1b2c3".repeat(11));
+            assert!(value.len() > COPY_NEEDLE_MAX);
+            check(
+                &py,
+                &format!("password = \"{value}\"  # was {value}  # again {value}\n"),
+                false,
+            )[0]
+            .fingerprint
+            .clone()
+        };
+        assert_eq!(long("first-value"), long("other-value"));
+
+        let mcp = |tail: &str| {
+            let plain = format!("tok/{tail}");
+            let escaped = format!(r"tok\/{tail}");
+            let src = format!(
+                "{{\"mcpServers\":{{\"s\":{{\"command\":\"npx\",\"args\":[\"-y\",\"pkg\",\"--t={escaped}\"],\"env\":{{\"API_TOKEN\":\"{plain}\"}}}}}}}}\n"
+            );
+            let found = check(&FileInfo::new(".mcp.json"), &src, false);
+            assert!(!found.is_empty());
+            assert!(found.iter().all(|f| f.fingerprint == found[0].fingerprint));
+            found[0].fingerprint.clone()
+        };
+        assert_eq!(mcp("enSecret99"), mcp("otherVal77"));
     }
 }

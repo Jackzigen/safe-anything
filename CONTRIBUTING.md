@@ -32,7 +32,9 @@ fake keys on purpose and are skipped by it.
    when the tag has no non-empty `## <version>` section (`scripts/release-notes.sh <version>`).
 2. Set the same version in `Cargo.toml`, `plugin/.claude-plugin/plugin.json` and `server.json`
    (`version` and `packages[0].version`). The release stops when any of them differs from the tag.
-3. Tag `v<version>` and push the tag. A tag with a `-` in it (`v1.3.0-rc.1`) is published as a
+3. Run `cargo check` to update the version in `Cargo.lock`, and commit it with the others. The
+   release builds with `--locked`, so a stale lockfile stops it.
+4. Tag `v<version>` and push the tag. A tag with a `-` in it (`v1.3.0-rc.1`) is published as a
    pre-release on GitHub and under the `next` tag on npm.
 
 ## Writing

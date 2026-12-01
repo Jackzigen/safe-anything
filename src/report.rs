@@ -137,8 +137,17 @@ pub fn terminal(report: &Report, style: &Style) -> String {
             style.paint(
                 "2",
                 &format!(
-                    "Not checked, binary lockfile: {}. Run bun install --save-text-lockfile to write bun.lock.",
-                    report.lockfiles_binary.join(", ")
+                    "Not checked, binary lockfile: {}.{}",
+                    report.lockfiles_binary.join(", "),
+                    if report
+                        .lockfiles_binary
+                        .iter()
+                        .any(|p| p.rsplit('/').next() == Some(crate::deps::BUN_BINARY_LOCKFILE))
+                    {
+                        " Run bun install --save-text-lockfile to write bun.lock."
+                    } else {
+                        ""
+                    }
                 )
             )
         );

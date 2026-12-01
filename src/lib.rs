@@ -141,6 +141,10 @@ pub struct Finding {
     pub snippet: String,
     #[serde(skip)]
     pub fingerprint: String,
+    /// The snippet as an earlier release printed it, before this rule's value was masked; empty
+    /// when it never differed. Only the baseline reads it, to keep old entries matching.
+    #[serde(skip)]
+    pub legacy_snippet: String,
     pub cwe: String,
     pub owasp: String,
     pub learn_more: String,
@@ -169,6 +173,7 @@ impl Finding {
             fix,
             snippet,
             fingerprint: String::new(),
+            legacy_snippet: String::new(),
             cwe: r.cwe.to_string(),
             owasp: r.owasp.to_string(),
             learn_more: r.learn_more.to_string(),
@@ -184,14 +189,29 @@ pub struct Report {
     /// Lockfiles too large to read (over `engine::MAX_LOCK_BYTES`), so their packages were not checked.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub lockfiles_too_large: Vec<String>,
-    /// Binary lockfiles (`bun.lockb`, bun before 1.2), so their packages were not checked.
+    /// Binary lockfiles (`bun.lockb`, bun before 1.2, or a lockfile with a zero byte in its head),
+    /// so their packages were not checked.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub lockfiles_binary: Vec<String>,
     /// Files and folders that could not be read, so nothing in them was checked.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub unreadable: Vec<String>,
+    /// Why git could not list the tracked files that `.gitignore` also lists, so committed files
+    /// it lists were not scanned.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub tracked_files_unlisted: Option<String>,
     pub elapsed_ms: u64,
     pub dependency_check: DependencyCheck,
+}
+
+/// The first few of `names`, then how many more there are.
+fn shown(names: &[&str]) -> String {
+    const SHOWN: usize = 5;
+    let mut named = names[..names.len().min(SHOWN)].join(", ");
+    if names.len() > SHOWN {
+        named.push_str(&format!(" and {} more", names.len() - SHOWN));
+    }
+    named
 }
 
 impl Report {
@@ -203,26 +223,36 @@ impl Report {
             reasons.push(format!("the dependency check did not complete: {e}"));
         }
         if !matches!(self.dependency_check, DependencyCheck::Skipped) {
-            let lockfiles = self.lockfiles_too_large.len() + self.lockfiles_binary.len();
+            let mut names: Vec<&str> = self
+                .lockfiles_too_large
+                .iter()
+                .chain(&self.lockfiles_binary)
+                .map(String::as_str)
+                .collect();
+            names.sort_unstable();
+            let lockfiles = names.len();
             if lockfiles > 0 {
                 reasons.push(format!(
-                    "{lockfiles} lockfile{} not checked for vulnerable dependencies (named below)",
-                    if lockfiles == 1 { " was" } else { "s were" }
+                    "{lockfiles} lockfile{} not checked for vulnerable dependencies: {}",
+                    if lockfiles == 1 { " was" } else { "s were" },
+                    shown(&names)
                 ));
             }
         }
-        if !self.unreadable.is_empty() {
-            const SHOWN: usize = 5;
-            let n = self.unreadable.len();
-            let mut named = self.unreadable[..n.min(SHOWN)].join(", ");
-            if n > SHOWN {
-                named.push_str(&format!(" and {} more", n - SHOWN));
-            }
+        if let Some(e) = &self.tracked_files_unlisted {
             reasons.push(format!(
-                "{n} file{} or folder{} could not be read and {} not scanned: {named}",
+                "git could not list the tracked files, so committed files that .gitignore lists were not scanned: {e}"
+            ));
+        }
+        if !self.unreadable.is_empty() {
+            let n = self.unreadable.len();
+            let names: Vec<&str> = self.unreadable.iter().map(String::as_str).collect();
+            reasons.push(format!(
+                "{n} file{} or folder{} could not be read and {} not scanned: {}",
                 if n == 1 { "" } else { "s" },
                 if n == 1 { "" } else { "s" },
                 if n == 1 { "was" } else { "were" },
+                shown(&names)
             ));
         }
         reasons
@@ -279,6 +309,7 @@ pub fn scan(root: &Path, options: &Options) -> std::io::Result<Report> {
         lockfiles_too_large: scanned.lockfiles_too_large,
         lockfiles_binary: scanned.lockfiles_binary,
         unreadable: scanned.unreadable,
+        tracked_files_unlisted: scanned.tracked_files_unlisted,
         findings: scanned.findings,
         ..Report::default()
     };

@@ -178,6 +178,28 @@
     README and social card, or a relative link or anchor in the docs drifts from the binary. Tests
     use unique, self-removing temp folders, and `--severity` and `--fail-on` are checked at every
     level.
+  - Review follow-ups: a scan now also exits 2 when git cannot list the tracked files of a
+    repository (a missing git, or a folder that is not a repository, is unchanged). A lockfile with
+    a zero byte in its first 8 KB is reported as not checked instead of being skipped, and a tracked
+    file that `.gitignore` lists and that cannot be read is reported as unreadable.
+  - SARIF: the output of an incomplete scan carries `invocations[0].executionSuccessful = false` and
+    the reasons as `toolExecutionNotifications`. Baselines written before the value masking of
+    `code.sql-plaintext-password`, `config.docker-secret-env` and `mobile.insecure-storage` still
+    match.
+  - MCP: a request with a wrong or missing `jsonrpc`, a missing method, or a null, boolean, object
+    or array id gets -32600.
+  - Scanning `.codex`, `.claude`, `.github/workflows` and similar folders directly now classifies
+    their files the same way as scanning the project root.
+  - Dependencies: an advisory merged from aliases keeps the highest severity and the fix, a detail
+    answer for another advisory is not trusted, fixes are matched on ecosystem and name, PyPI
+    epochs are compared first, and when no single version fixes every advisory the report says so.
+    A malformed answer from OSV.dev fails the check instead of reading as clean.
+  - Agent files: a plaintext Codex `http_headers` finding suggests `bearer_token_env_var` and
+    `env_http_headers`, a credential split over lines in a Codex TOML string no longer shows its
+    first part in the report, a deeply nested or long-keyed `.codex/config.toml` no longer crashes
+    the scanner, and emoji with the presentation selector are not hidden Unicode.
+  - Env files: `export KEY="value";` in `.envrc` is reported, and unquoted values are reported from
+    the same length as quoted ones.
 - Code: Rust files are now checked. `code.command-injection` reports `Command::new("sh")` (also
   `bash` and `cmd`) with `-c` or `/C` on the line, `code.sql-injection` reports `query`,
   `query_as`, `query_scalar`, `execute` and `prepare` called with a `format!` SQL string, and

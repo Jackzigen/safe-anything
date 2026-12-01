@@ -310,7 +310,12 @@ fn a_skipped_secret_is_masked_when_another_rule_prints_the_line() {
         format!("pw=\"{REAL}00\" url=http://localhost/ next=http://u:{REAL}x@localhost/ {akid}\n");
     let tmp = Tmp::new();
     tmp.write("b.txt", &line);
-    let (_, raw) = scan_args(tmp.path(), &[]);
+    let (hits, raw) = scan_args(tmp.path(), &[]);
+    assert!(
+        hits.iter()
+            .any(|h| h.path == "b.txt" && h.rule == "secret.aws-access-key"),
+        "{raw}"
+    );
     assert!(!raw.contains(&format!("{REAL}x")), "secret printed: {raw}");
 }
 
@@ -483,6 +488,13 @@ fn scanning_a_subfolder_classifies_files_like_scanning_the_root() {
     );
     let (sub, _) = scan_args(&tmp.path().join("tests/fixtures/x"), &[]);
     assert!(sub.is_empty());
+    let (sub, _) = scan_args(&tmp.path().join("tests/fixtures/x"), &["--include-tests"]);
+    assert_eq!(
+        sub.iter()
+            .map(|h| (h.path.as_str(), h.rule.as_str()))
+            .collect::<Vec<_>>(),
+        [("a.js", "code.eval")]
+    );
     let (sub, _) = scan_args(&tmp.path().join("tests"), &["--include-tests"]);
     assert_eq!(sub.len(), 2);
 }

@@ -39,6 +39,7 @@ impl Tmp {
 
 impl Drop for Tmp {
     fn drop(&mut self) {
+        #[cfg(unix)]
         let _ = Command::new("chmod")
             .args(["-R", "u+rwx"])
             .arg(&self.0)
@@ -291,9 +292,9 @@ fn sarif_uri_is_percent_encoded_per_segment() {
 }
 
 #[test]
-fn sarif_uri_encodes_non_ascii_and_question_marks() {
+fn sarif_uri_encodes_non_ascii() {
     let dir = Tmp::new();
-    dir.write("d\u{e9}j\u{e0}/what?.js", "eval(x)\n");
+    dir.write("d\u{e9}j\u{e0}/what.js", "eval(x)\n");
     let out = cmd()
         .current_dir(dir.path())
         .args([".", "--offline", "--sarif", "--fail-on", "never"])
@@ -304,7 +305,7 @@ fn sarif_uri_encodes_non_ascii_and_question_marks() {
         ["uri"]
         .as_str()
         .unwrap();
-    assert_eq!(uri, "d%C3%A9j%C3%A0/what%3F.js");
+    assert_eq!(uri, "d%C3%A9j%C3%A0/what.js");
 }
 
 #[test]

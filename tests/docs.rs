@@ -270,11 +270,41 @@ fn slug(heading: &str) -> String {
 }
 
 fn anchors(markdown: &str) -> BTreeSet<String> {
-    Regex::new(r"(?m)^#{1,6}\s+(.*?)\s*$")
-        .unwrap()
-        .captures_iter(markdown)
-        .map(|c| slug(&c[1]))
-        .collect()
+    let heading = Regex::new(r"^ {0,3}#{1,6}\s+(.*?)\s*$").unwrap();
+    let fence = Regex::new(r"^ {0,3}(`{3,}|~{3,})").unwrap();
+    let mut open: Option<(char, usize)> = None;
+    let mut seen: BTreeMap<String, usize> = BTreeMap::new();
+    let mut found = BTreeSet::new();
+    for line in markdown.lines() {
+        if let Some(c) = fence.captures(line) {
+            let (ch, len) = (c[1].chars().next().unwrap(), c[1].len());
+            match open {
+                None => open = Some((ch, len)),
+                Some((open_ch, open_len))
+                    if ch == open_ch && len >= open_len && line.trim().len() == len =>
+                {
+                    open = None;
+                }
+                Some(_) => {}
+            }
+            continue;
+        }
+        if open.is_some() {
+            continue;
+        }
+        if let Some(c) = heading.captures(line) {
+            let base = slug(&c[1]);
+            let mut id = base.clone();
+            while seen.contains_key(&id) {
+                let n = seen.entry(base.clone()).or_default();
+                *n += 1;
+                id = format!("{base}-{n}");
+            }
+            seen.insert(id.clone(), 0);
+            found.insert(id);
+        }
+    }
+    found
 }
 
 fn markdown_files(dir: &Path, out: &mut Vec<PathBuf>) {
@@ -329,7 +359,11 @@ fn check_links(root: &Path) -> Vec<String> {
     let external = Regex::new(r"^(https?:|mailto:|data:)").unwrap();
     let mut problems = Vec::new();
     for file in files {
-        let shown = file.strip_prefix(root).unwrap().display().to_string();
+        let shown = file
+            .strip_prefix(root)
+            .unwrap()
+            .to_string_lossy()
+            .replace('\\', "/");
         let body = std::fs::read_to_string(&file).unwrap_or_else(|e| panic!("read {shown}: {e}"));
         let own = anchors(&body);
         let refs = markdown_ref
@@ -370,6 +404,35 @@ fn edit(root: &Path, file: &str, change: impl FnOnce(&str) -> String) {
 }
 
 #[test]
+fn anchors_skip_headings_inside_fenced_code() {
+    let md = "# Title\n\n```sh\n# install\n```\n\n~~~\n# also code\n~~~\n\n````\n```\n# nested\n````\n\n## Real\n";
+    let got = anchors(md);
+    assert_eq!(
+        got.iter().map(String::as_str).collect::<Vec<_>>(),
+        ["real", "title"]
+    );
+}
+
+#[test]
+fn anchors_number_repeated_headings_like_github() {
+    let md = "## Usage\n\ntext\n\n## Usage\n\n## Usage\n\n## Usage 1\n";
+    let got = anchors(md);
+    assert_eq!(
+        got.iter().map(String::as_str).collect::<Vec<_>>(),
+        ["usage", "usage-1", "usage-1-1", "usage-2"]
+    );
+}
+
+#[test]
+fn anchors_read_crlf_files() {
+    let got = anchors("# One\r\n\r\n## Two words\r\n");
+    assert_eq!(
+        got.iter().map(String::as_str).collect::<Vec<_>>(),
+        ["one", "two-words"]
+    );
+}
+
+#[test]
 fn rules_doc_matches_list_rules() {
     let problems = check_rules(repo(), &listed_rules());
     assert!(problems.is_empty(), "{problems:#?}");
@@ -407,15 +470,23 @@ fn rules_check_fails_on_changed_severity_and_count() {
     edit(&dir.0, "docs/rules.md", |t| {
         t.replacen("| high |", "| low |", 1)
     });
+    let rules = listed_rules();
+    let wrong = rules.len() - 1;
     edit(&dir.0, "README.md", |t| {
-        t.replace("112 rules, each with a CWE", "111 rules, each with a CWE")
+        t.replace(
+            &format!("{} rules, each with a CWE", rules.len()),
+            &format!("{wrong} rules, each with a CWE"),
+        )
     });
-    let problems = check_rules(&dir.0, &listed_rules());
+    let problems = check_rules(&dir.0, &rules);
     assert!(
         problems.iter().any(|p| p.contains("severity")),
         "{problems:#?}"
     );
-    assert!(problems.iter().any(|p| p.contains("111")), "{problems:#?}");
+    assert!(
+        problems.iter().any(|p| p.contains(&format!("({wrong})"))),
+        "{problems:#?}"
+    );
 }
 
 #[test]

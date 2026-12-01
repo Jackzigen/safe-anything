@@ -101,24 +101,37 @@ pub fn render(report: &Report) -> Value {
             })
         })
         .collect();
+    let mut run = json!({
+        "tool": { "driver": {
+            "name": "safe-anything",
+            "version": env!("CARGO_PKG_VERSION"),
+            "informationUri": "https://github.com/erkamyaman/safe-anything",
+            "rules": rules,
+        }},
+        "results": results,
+    });
+    let incomplete = report.incomplete();
+    if !incomplete.is_empty() {
+        let notifications: Vec<Value> = incomplete
+            .iter()
+            .map(|reason| json!({ "level": "error", "message": { "text": reason } }))
+            .collect();
+        run["invocations"] = json!([{
+            "executionSuccessful": false,
+            "toolExecutionNotifications": notifications,
+        }]);
+    }
     json!({
         "$schema": "https://json.schemastore.org/sarif-2.1.0.json",
         "version": "2.1.0",
-        "runs": [{
-            "tool": { "driver": {
-                "name": "safe-anything",
-                "version": env!("CARGO_PKG_VERSION"),
-                "informationUri": "https://github.com/erkamyaman/safe-anything",
-                "rules": rules,
-            }},
-            "results": results,
-        }],
+        "runs": [run],
     })
 }
 
 #[cfg(test)]
 mod tests {
-    use super::uri;
+    use super::{render, uri};
+    use crate::{DependencyCheck, Family, Finding, Report, Severity};
 
     #[test]
     fn uri_encodes_each_segment_and_keeps_slashes() {
@@ -128,5 +141,61 @@ mod tests {
         assert_eq!(uri("what?.js"), "what%3F.js");
         assert_eq!(uri("d\u{e9}j\u{e0}.js"), "d%C3%A9j%C3%A0.js");
         assert_eq!(uri("a\\b"), "a%5Cb");
+    }
+
+    #[test]
+    fn an_incomplete_scan_is_marked_in_the_run_and_a_complete_one_is_not() {
+        let complete = render(&Report::default());
+        assert!(complete["runs"][0].get("invocations").is_none());
+        assert_eq!(complete["runs"][0]["results"], serde_json::json!([]));
+
+        let report = Report {
+            dependency_check: DependencyCheck::Failed("no network".into()),
+            unreadable: vec!["secret/a.js".into()],
+            ..Report::default()
+        };
+        let run = &render(&report)["runs"][0];
+        assert_eq!(run["results"], serde_json::json!([]));
+        let invocation = &run["invocations"][0];
+        assert_eq!(invocation["executionSuccessful"], false);
+        let notes = invocation["toolExecutionNotifications"].as_array().unwrap();
+        assert_eq!(notes.len(), 2);
+        assert!(
+            notes[0]["message"]["text"]
+                .as_str()
+                .unwrap()
+                .contains("no network")
+        );
+        assert!(
+            notes[1]["message"]["text"]
+                .as_str()
+                .unwrap()
+                .contains("secret/a.js")
+        );
+        assert_eq!(notes[0]["level"], "error");
+    }
+
+    #[test]
+    fn the_uri_of_a_finding_encodes_question_marks_and_non_ascii() {
+        let finding = Finding::new(
+            "code.eval",
+            Family::Code,
+            Severity::High,
+            "d\u{e9}j\u{e0}/what?.js".into(),
+            1,
+            "m".into(),
+            "f".into(),
+            "eval(x)".into(),
+        );
+        let report = Report {
+            findings: vec![finding],
+            ..Report::default()
+        };
+        let sarif = render(&report);
+        assert_eq!(
+            sarif["runs"][0]["results"][0]["locations"][0]["physicalLocation"]["artifactLocation"]
+                ["uri"],
+            "d%C3%A9j%C3%A0/what%3F.js"
+        );
     }
 }

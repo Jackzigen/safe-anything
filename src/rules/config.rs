@@ -308,6 +308,8 @@ static OPEN_CIDR: LazyLock<Regex> = LazyLock::new(|| rule_regex("config.tf-open-
 static PUBLIC_ACL: LazyLock<Regex> = LazyLock::new(|| rule_regex("config.tf-public-bucket"));
 // Re-used in `keep` after stripping a trailing `#` comment from a matched line.
 static REMOTE_SCRIPT: LazyLock<Regex> = LazyLock::new(|| rule_regex("config.remote-script"));
+static PRIVILEGED: LazyLock<Regex> = LazyLock::new(|| rule_regex("config.privileged-container"));
+static HOST_ACCESS: LazyLock<Regex> = LazyLock::new(|| rule_regex("config.k8s-host-access"));
 
 fn rule_regex(id: &str) -> Regex {
     let rule = RULES
@@ -470,6 +472,33 @@ fn strip_shell_comment(line: &str, powershell: bool) -> &str {
         i += 1;
     }
     line
+}
+
+/// Where a YAML `#` comment starts in `line`: a `#` at the start or after a space or tab, outside
+/// a quoted scalar. A quote opens only where a scalar can start, so an apostrophe inside a plain
+/// word does not hide a comment.
+fn yaml_comment_start(line: &str) -> Option<usize> {
+    let b = line.as_bytes();
+    let mut quote = None;
+    let mut scalar_start = true;
+    let mut i = 0;
+    while i < b.len() {
+        match (quote, b[i]) {
+            (Some(b'"'), b'\\') => i += 1,
+            (Some(b'\''), b'\'') if b.get(i + 1) == Some(&b'\'') => i += 1,
+            (Some(q), c) if c == q => {
+                quote = None;
+                scalar_start = false;
+            }
+            (Some(_), _) => {}
+            (None, b'#') if i == 0 || matches!(b[i - 1], b' ' | b'\t') => return Some(i),
+            (None, b'"' | b'\'') if scalar_start => quote = Some(b[i]),
+            (None, b' ' | b'\t' | b'-' | b'[' | b'{' | b',' | b':') => scalar_start = true,
+            (None, _) => scalar_start = false,
+        }
+        i += 1;
+    }
+    None
 }
 
 fn remote_script_in_code(line: &str, powershell: bool) -> bool {
@@ -782,7 +811,14 @@ pub fn keep(file: &FileInfo, text: &Text, f: &Finding, hcl: &mut HclWalk) -> boo
                     .is_none_or(|c| &c[1] == "run" || &c[1] == "script")
         }
         "config.privileged-container" | "config.k8s-host-access" => {
-            !text.line(f.line).trim_start().starts_with('#')
+            let line = text.line(f.line);
+            let code = &line[..yaml_comment_start(line).unwrap_or(line.len())];
+            let rule = if f.rule == "config.privileged-container" {
+                &PRIVILEGED
+            } else {
+                &HOST_ACCESS
+            };
+            rule.is_match(code)
         }
         "config.tf-open-ingress" => {
             let line = text.line(f.line);
@@ -899,6 +935,27 @@ fn old_tls_on(line: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn yaml_comment_starts_at_a_hash_after_space_outside_quotes() {
+        for (line, at) in [
+            ("a: b # c", Some(5)),
+            ("# c", Some(0)),
+            ("  # c", Some(2)),
+            ("a: b\t# c", Some(5)),
+            ("a: b#c", None),
+            ("a: {x: 1}# c", None),
+            ("a: \"b # c\"", None),
+            ("a: 'b # c' # d", Some(11)),
+            ("a: \"b \\\" # c\" # d", Some(14)),
+            ("a: 'it''s # c' # d", Some(15)),
+            ("a: it's # c", Some(8)),
+            ("- \"a\": 'x'", None),
+            ("", None),
+        ] {
+            assert_eq!(yaml_comment_start(line), at, "{line}");
+        }
+    }
 
     #[test]
     fn sslprotocol_minus_turns_a_version_off() {

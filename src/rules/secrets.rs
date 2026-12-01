@@ -140,16 +140,16 @@ macro_rules! env_name_public {
 }
 
 macro_rules! env_values {
-    ($min:literal) => {
+    ($min:literal, $rest:literal) => {
         concat!(
             r#""([A-Za-z0-9+/_.=!@#$%^&*~?:,;()\-]{"#,
             $min,
-            r#",})"[ \t]*(?:#[^\r\n]*)?"#,
+            r#",})"[ \t]*;?[ \t]*(?:#[^\r\n]*)?"#,
             r#"|'([A-Za-z0-9+/_.=!@#$%^&*~?:,;()\-]{"#,
             $min,
-            r#",})'[ \t]*(?:#[^\r\n]*)?"#,
+            r#",})'[ \t]*;?[ \t]*(?:#[^\r\n]*)?"#,
             r#"|([A-Za-z0-9+/_.=!@$%^&*~?:,;()\-][A-Za-z0-9+/_.=!@#$%^&*~?:,;()\-]{"#,
-            $min,
+            $rest,
             r#",})(?:[ \t]+#[^\r\n]*)?[ \t]*"#,
         )
     };
@@ -159,13 +159,13 @@ const ENV_SECRET_LINE: &str = concat!(
     r"(?m)^\x{feff}?[ \t]*(?:export[ \t]+)?(?:",
     env_name_strong!(),
     r"[ \t]*=[ \t]*(?:",
-    r#""((?:[^"\\\r\n]|\\.){8,})"[ \t]*(?:#[^\r\n]*)?"#,
-    r#"|'([^'\r\n]{8,})'[ \t]*(?:#[^\r\n]*)?"#,
+    r#""((?:[^"\\\r\n]|\\.){8,})"[ \t]*;?[ \t]*(?:#[^\r\n]*)?"#,
+    r#"|'([^'\r\n]{8,})'[ \t]*;?[ \t]*(?:#[^\r\n]*)?"#,
     r#"|([A-Za-z0-9+/_.=!@$%^&*~?:,;()\-][A-Za-z0-9+/_.=!@#$%^&*~?:,;()\-]{7,})(?:[ \t]+#[^\r\n]*)?[ \t]*"#,
     r")|",
     env_name_weak!(),
     r"[ \t]*=[ \t]*(?:",
-    env_values!("16"),
+    env_values!("16", "15"),
     r"))\r?$",
 );
 
@@ -173,7 +173,7 @@ const PUBLIC_ENV_LINE: &str = concat!(
     r"(?m)^\x{feff}?[ \t]*(?:export[ \t]+)?",
     env_name_public!(),
     r"[ \t]*=[ \t]*(?:",
-    env_values!("12"),
+    env_values!("12", "11"),
     r")\r?$",
 );
 
@@ -183,10 +183,10 @@ macro_rules! env_placeholder_assignment {
             r"^\x{feff}?[ \t]*(?:export[ \t]+)?[A-Za-z0-9_]+[ \t]*=[ \t]*(?:",
             r#"(?i:["']?(?:[^ \t"']*(?:your|example|change|replace|placeholder|dummy|xxxx|\.\.\.|<)|sk_test_|pk_test_|(?-i:[a-z]+[-_][a-z]+[-_][a-z]+)))"#,
             r#"|(?i:["'][^"']*(?:your|example|change|replace|placeholder|dummy|xxxx|\.\.\.|<))"#,
-            r#"|(?i:["']?[a-z][a-z0-9+.\-]*://[^@\s"']*["']?(?:[ \t]+#.*)?[ \t]*\r?$)"#,
-            r#"|["']?(?:[a-z_.\-]{1,15}|[0-9]{1,15})["']?(?:[ \t]+#.*)?[ \t]*\r?$"#,
-            r#"|"\*+"[ \t]*(?:#.*)?$"#,
-            r#"|'\*+'[ \t]*(?:#.*)?$"#,
+            r#"|(?i:["']?[a-z][a-z0-9+.\-]*://[^@\s"']*["']?;?(?:[ \t]+#.*)?[ \t]*\r?$)"#,
+            r#"|["']?(?:[a-z_.\-]{1,15}|[0-9]{1,15})["']?;?(?:[ \t]+#.*)?[ \t]*\r?$"#,
+            r#"|"\*+";?[ \t]*(?:#.*)?$"#,
+            r#"|'\*+';?[ \t]*(?:#.*)?$"#,
             r#"|\*+(?:[ \t]+#.*)?[ \t]*$"#,
             r#"|["']?\$"#,
             r")",
@@ -776,6 +776,43 @@ mod tests {
             assert_eq!(found.len(), 1, "{name} {src:?} => {found:#?}");
             assert_eq!(found[0].line, line);
             assert!(found[0].snippet.contains('=') && !found[0].snippet.contains(&s));
+        }
+    }
+
+    #[test]
+    fn env_secret_line_accepts_a_shell_terminator_and_counts_the_first_character() {
+        let s = ["Fake0000", "Value0000", "Q7mZ"].concat();
+        let hits = |name: &str, src: &str| -> Vec<usize> {
+            check(&FileInfo::new(name), src, false)
+                .into_iter()
+                .filter(|f| f.rule.starts_with("secret.env-"))
+                .map(|f| f.line)
+                .collect()
+        };
+        for src in [
+            format!("export DB_PASSWORD=\"{s}\";\n"),
+            format!("export DB_PASSWORD='{s}' ;\n"),
+            format!("export DB_PASSWORD=\"{s}\"; # note\n"),
+            format!("export AUTH_TOKEN_EXTRA=\"{s}\";\n"),
+        ] {
+            assert_eq!(hits(".envrc", &src), [1], "{src:?}");
+        }
+        for src in [
+            "export DB_PASSWORD=\"********\";\n",
+            "export DB_PASSWORD='changeme';\n",
+            "export DB_PASSWORD=\"https://example.org/db\";\n",
+        ] {
+            assert_eq!(hits(".envrc", src), Vec::<usize>::new(), "{src:?}");
+        }
+        for (src, want) in [
+            ("AUTH_TOKEN_EXTRA=Q7mZ2xK9pL4vR8tN\n", vec![1]),
+            ("AUTH_TOKEN_EXTRA=\"Q7mZ2xK9pL4vR8tN\"\n", vec![1]),
+            ("AUTH_TOKEN_EXTRA=Q7mZ2xK9pL4vR8t\n", vec![]),
+            ("NEXT_PUBLIC_ADMIN_TOKEN=Q7mZ2xK9pL4v\n", vec![1]),
+            ("NEXT_PUBLIC_ADMIN_TOKEN=\"Q7mZ2xK9pL4v\"\n", vec![1]),
+            ("NEXT_PUBLIC_ADMIN_TOKEN=Q7mZ2xK9pL4\n", vec![]),
+        ] {
+            assert_eq!(hits(".env", src), want, "{src:?}");
         }
     }
 

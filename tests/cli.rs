@@ -557,6 +557,7 @@ fn mcp_server_scans_over_stdio() {
     impl Drop for KillOnDrop {
         fn drop(&mut self) {
             let _ = self.0.kill();
+            let _ = self.0.wait();
         }
     }
     let mut child = KillOnDrop(

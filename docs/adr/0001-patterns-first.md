@@ -3,7 +3,8 @@
 Status: accepted, 2026-11-22
 
 safe-anything matches compiled regexes against whole files, and parses a file only where a regex
-cannot tell right from wrong: MCP configs (JSON with comments), Dockerfile stage names, lockfiles.
+cannot tell right from wrong: MCP configs (JSON with comments, and TOML in `.codex/config.toml`),
+Dockerfile stage names, lockfiles.
 
 Why: one rule engine for ten languages and a dozen config formats stays small, fast (a 1,200-file
 repository in 0.03 to 0.13 s) and easy to extend with a fixture per rule. A real parser per language

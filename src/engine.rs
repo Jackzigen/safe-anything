@@ -110,10 +110,13 @@ pub struct Scanned {
     pub env_files: Vec<String>,
     /// Lockfiles left out of the dependency check because they are over `MAX_LOCK_BYTES`.
     pub lockfiles_too_large: Vec<String>,
-    /// Binary lockfiles (`bun.lockb`), which cannot be read for packages.
+    /// Binary lockfiles (`bun.lockb`, or any lockfile with a zero byte in its head), which cannot
+    /// be read for packages.
     pub lockfiles_binary: Vec<String>,
     /// Files and folders the walk could not open or read.
     pub unreadable: Vec<String>,
+    /// Why git could not list the tracked files that `.gitignore` also lists, when it could not.
+    pub tracked_files_unlisted: Option<String>,
 }
 
 /// The `.safe-anything-ignore` files of the scanned tree. They only add to what `.gitignore`
@@ -178,25 +181,38 @@ fn unreadable_paths(err: &ignore::Error, path: Option<&Path>, found: &mut Vec<Pa
 }
 
 /// Files git tracks that `.gitignore` also lists: the walk skips them, but they are in the
-/// repository. Empty when `root` is not inside a git repository or git is not installed.
-fn tracked_but_ignored(root: &Path) -> HashSet<String> {
+/// repository. Empty when `root` is not inside a git repository or git is not installed; an error
+/// when git is there and the folder is in a repository but the listing failed.
+fn tracked_but_ignored(root: &Path) -> Result<HashSet<String>, String> {
     let output = Command::new("git")
         .args(["-c", "core.fsmonitor=false", "ls-files", "-z", "-c", "-i"])
         .arg("--exclude-standard")
         .current_dir(root)
         .env("GIT_OPTIONAL_LOCKS", "0")
+        .env("LC_ALL", "C")
         .stdin(Stdio::null())
-        .stderr(Stdio::null())
         .output();
-    match output {
-        Ok(o) if o.status.success() => o
+    let Ok(output) = output else {
+        return Ok(HashSet::new());
+    };
+    if output.status.success() {
+        return Ok(output
             .stdout
             .split(|&b| b == 0)
             .filter(|p| !p.is_empty())
             .map(|p| String::from_utf8_lossy(p).into_owned())
-            .collect(),
-        _ => HashSet::new(),
+            .collect());
     }
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    if stderr.contains("not a git repository") {
+        return Ok(HashSet::new());
+    }
+    let why = stderr.lines().next().unwrap_or("").trim();
+    Err(if why.is_empty() {
+        format!("git ls-files {}", output.status)
+    } else {
+        why.to_string()
+    })
 }
 
 fn scan_file(
@@ -206,8 +222,11 @@ fn scan_file(
     len: Option<u64>,
     include_tests: bool,
     root_in_tests: bool,
+    root_tail: &str,
 ) {
-    let info = FileInfo::new(&rel).in_tests(root_in_tests);
+    let info = FileInfo::new(&rel)
+        .in_tests(root_in_tests)
+        .in_root(root_tail.to_string());
     // Named here, before the binary check in `read_text` drops it.
     if info.name == deps::BUN_BINARY_LOCKFILE {
         out.lock().unwrap().lockfiles_binary.push(rel);
@@ -236,7 +255,12 @@ fn scan_file(
             }
             return;
         }
-        Ok(Contents::Binary) => return,
+        Ok(Contents::Binary) => {
+            if lockfile {
+                out.lock().unwrap().lockfiles_binary.push(rel);
+            }
+            return;
+        }
         Err(_) => {
             out.lock().unwrap().unreadable.push(rel);
             return;
@@ -269,6 +293,7 @@ pub fn scan_files(root: &Path, include_tests: bool) -> Scanned {
         lockfiles_too_large: Vec::new(),
         lockfiles_binary: Vec::new(),
         unreadable: Vec::new(),
+        tracked_files_unlisted: None,
     });
     let single_file = root.is_file();
     let base = if single_file {
@@ -277,6 +302,7 @@ pub fn scan_files(root: &Path, include_tests: bool) -> Scanned {
         root.to_path_buf()
     };
     let root_in_tests = rules::root_in_tests(&base);
+    let root_tail = rules::root_tail(&base);
     let relative = |path: &Path| {
         path.strip_prefix(&base)
             .unwrap_or(path)
@@ -284,11 +310,13 @@ pub fn scan_files(root: &Path, include_tests: bool) -> Scanned {
             .replace('\\', "/")
     };
     let extra = Arc::new(ExtraIgnore::default());
-    let tracked = Mutex::new(if single_file {
-        HashSet::new()
+    let listed = if single_file {
+        Ok(HashSet::new())
     } else {
         tracked_but_ignored(root)
-    });
+    };
+    let tracked = Mutex::new(listed.clone().unwrap_or_default());
+    out.lock().unwrap().tracked_files_unlisted = listed.err();
     let any_tracked = !tracked.lock().unwrap().is_empty();
     WalkBuilder::new(root)
         .hidden(false)
@@ -310,6 +338,7 @@ pub fn scan_files(root: &Path, include_tests: bool) -> Scanned {
             let out = &out;
             let tracked = &tracked;
             let relative = &relative;
+            let root_tail = root_tail.as_str();
             Box::new(move |entry| {
                 let entry = match entry {
                     Ok(entry) => entry,
@@ -332,7 +361,7 @@ pub fn scan_files(root: &Path, include_tests: bool) -> Scanned {
                     tracked.lock().unwrap().remove(&rel);
                 }
                 let len = entry.metadata().ok().map(|m| m.len());
-                scan_file(out, path, rel, len, include_tests, root_in_tests);
+                scan_file(out, path, rel, len, include_tests, root_in_tests, root_tail);
                 WalkState::Continue
             })
         });
@@ -341,13 +370,25 @@ pub fn scan_files(root: &Path, include_tests: bool) -> Scanned {
         let hidden_dir = Path::new(&rel)
             .parent()
             .is_some_and(|p| p.ancestors().any(skipped_dir));
-        let Ok(meta) = std::fs::symlink_metadata(&path) else {
+        if hidden_dir || extra.ignores(&path, rel.matches('/').count() + 1, false) {
             continue;
+        }
+        let meta = match std::fs::symlink_metadata(&path) {
+            Ok(meta) => meta,
+            Err(e)
+                if matches!(
+                    e.kind(),
+                    std::io::ErrorKind::NotFound | std::io::ErrorKind::NotADirectory
+                ) =>
+            {
+                continue;
+            }
+            Err(_) => {
+                out.lock().unwrap().unreadable.push(rel);
+                continue;
+            }
         };
-        if !meta.is_file()
-            || hidden_dir
-            || extra.ignores(&path, rel.matches('/').count() + 1, false)
-        {
+        if !meta.is_file() {
             continue;
         }
         scan_file(
@@ -357,6 +398,7 @@ pub fn scan_files(root: &Path, include_tests: bool) -> Scanned {
             Some(meta.len()),
             include_tests,
             root_in_tests,
+            &root_tail,
         );
     }
     let mut scanned = out.into_inner().unwrap();

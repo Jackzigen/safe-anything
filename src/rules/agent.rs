@@ -1,5 +1,5 @@
 use std::borrow::Cow;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::net::Ipv6Addr;
 
 use serde_json::Value;
@@ -26,7 +26,7 @@ pub fn is_mcp_config(f: &FileInfo) -> bool {
 
 /// Whether the file is `tail` itself or `tail` inside some folder, matched by whole folder names.
 fn ends_with_path(f: &FileInfo, tail: &str) -> bool {
-    f.rel
+    f.rooted()
         .strip_suffix(tail)
         .is_some_and(|head| head.is_empty() || head.ends_with('/'))
 }
@@ -147,7 +147,7 @@ pub static RULES: &[Rule] = &[
         "agent.hidden-unicode",
         High,
         is_agent_file,
-        r"[\x{E0000}-\x{E007F}\x{E0100}-\x{E01EF}\x{FE00}-\x{FE0F}\x{200B}\x{200C}\x{200E}\x{200F}\x{202A}-\x{202E}\x{2060}-\x{2064}\x{2066}-\x{2069}\x{061C}\x{00AD}\x{3164}\x{2028}\x{2029}]|[^\n]\x{FEFF}|\n\x{FEFF}",
+        r"[\x{E0000}-\x{E007F}\x{E0100}-\x{E01EF}\x{FE00}-\x{FE0E}\x{200B}\x{200C}\x{200E}\x{200F}\x{202A}-\x{202E}\x{2060}-\x{2064}\x{2066}-\x{2069}\x{061C}\x{00AD}\x{3164}\x{2028}\x{2029}]|[^\n]\x{FEFF}|\n\x{FEFF}|(?m:^)\x{FE0F}|[^\p{Extended_Pictographic}0-9#*\n]\x{FE0F}|[0-9#*]\x{FE0F}(?:[^\x{20E3}]|\z)",
         None,
         "Invisible Unicode characters are in agent instructions; they can hide text the agent reads but you don't see.",
         "Delete the invisible characters and review what they spelled out."
@@ -542,33 +542,42 @@ fn check_server(
                     || line_after(text, start, &format!("\"{k}\"")),
                     |at| text.line_of(at),
                 );
-                // Verify the located source string decodes to the same value `serde_json` kept.
-                let span = key_at
-                    .and_then(|at| match toml {
-                        Some(_) => toml_value_string(text.src, at),
-                        None => value_string(text.src, at),
-                    })
-                    .filter(|&(s, e)| {
+                // Verify the located source string decodes to the same value that was kept.
+                let span = key_at.and_then(|at| match toml {
+                    Some(_) => toml_value_string(text.src, at, v),
+                    None => value_string(text.src, at).filter(|&(s, e)| {
                         serde_json::from_str::<String>(&text.src[s - 1..=e])
                             .ok()
                             .as_deref()
                             == Some(v)
-                    });
+                    }),
+                });
                 let secret = AgentSecret {
                     span,
                     literal: v.to_string(),
                 };
                 let (message, fix) = if header {
-                    (
+                    let message = format!(
+                        "The MCP server's {k} header is written in plain text in the config."
+                    );
+                    // Codex sends `http_headers` as written and reads a variable from other keys.
+                    let fix = if toml.is_none() {
+                        "Reference an environment variable (\"${VAR}\", or \"Bearer ${VAR}\" for Authorization) and keep the value out of files that get shared or committed.".to_string()
+                    } else if k.eq_ignore_ascii_case("authorization")
+                        && v.get(..7)
+                            .is_some_and(|p| p.eq_ignore_ascii_case("bearer "))
+                    {
+                        "Remove the header and set bearer_token_env_var = \"VAR\" to the name of an environment variable that holds the token; Codex does not read ${VAR} inside http_headers.".to_string()
+                    } else {
                         format!(
-                            "The MCP server's {k} header is written in plain text in the config."
-                        ),
-                        "Reference an environment variable (\"${VAR}\", or \"Bearer ${VAR}\" for Authorization) and keep the value out of files that get shared or committed.",
-                    )
+                            "Remove the header and set env_http_headers = {{ \"{k}\" = \"VAR\" }} to the name of an environment variable that holds the value; Codex does not read ${{VAR}} inside http_headers."
+                        )
+                    };
+                    (message, fix)
                 } else {
                     (
                         format!("The MCP server's {k} is written in plain text in the config."),
-                        PLAINTEXT_FIX,
+                        PLAINTEXT_FIX.to_string(),
                     )
                 };
                 out.push((
@@ -581,7 +590,7 @@ fn check_server(
                             family: Family::Agent,
                             severity: Severity::High,
                             message: &message,
-                            fix,
+                            fix: &fix,
                         },
                     ),
                     Some(secret),
@@ -631,8 +640,13 @@ fn check_server(
         );
         push_insecure(scheme, line);
     }
-    // `mcp-remote` and similar wrappers take the server's address as an argument.
-    for arg in argv.iter().flat_map(|a| a.split_whitespace()) {
+    // `mcp-remote` and similar wrappers take the server's address as an argument. Only a whole
+    // argument (or the value of `--flag=`) counts; a URL inside other text is not an endpoint.
+    let mut words = command_line_words(&argv);
+    words.extend(command_line_words(&unwrapped(&argv)));
+    let mut seen = HashSet::new();
+    words.retain(|w| seen.insert(w.clone()));
+    for arg in &words {
         let url = match arg.strip_prefix('-') {
             Some(_) => arg.split_once('=').map_or("", |(_, v)| v),
             None => arg,
@@ -641,6 +655,20 @@ fn check_server(
             push_insecure(scheme, line_after(text, start, arg));
         }
     }
+}
+
+/// The arguments of a command: the arrays as they are, but a first element that is a whole
+/// command line is split into its words.
+fn command_line_words(argv: &[String]) -> Vec<String> {
+    let mut words = Vec::new();
+    for (i, a) in argv.iter().enumerate() {
+        if i == 0 && a.contains(char::is_whitespace) {
+            words.extend(shell_words(a));
+        } else {
+            words.push(a.clone());
+        }
+    }
+    words
 }
 
 /// Returns `"http"` or `"ws"` when `url` uses plain `http://` or `ws://` for a host other than
@@ -985,6 +1013,45 @@ fn command_base(cmd: &str) -> String {
         .to_string()
 }
 
+/// Splits a command line into words the way a shell does for quotes: blank space separates words
+/// unless it is inside `'...'` or `"..."`, and the quotes are dropped. A backslash is only an escape
+/// for `\"` inside double quotes, so a Windows path stays whole.
+fn shell_words(line: &str) -> Vec<String> {
+    let mut words = Vec::new();
+    let mut word = String::new();
+    let mut started = false;
+    let mut quote: Option<char> = None;
+    let mut chars = line.chars().peekable();
+    while let Some(c) = chars.next() {
+        match quote {
+            Some(q) if c == q => quote = None,
+            Some('"') if c == '\\' && chars.peek() == Some(&'"') => {
+                word.push('"');
+                chars.next();
+            }
+            Some(_) => word.push(c),
+            None if c == '"' || c == '\'' => {
+                quote = Some(c);
+                started = true;
+            }
+            None if c.is_whitespace() => {
+                if started {
+                    words.push(std::mem::take(&mut word));
+                    started = false;
+                }
+            }
+            None => {
+                word.push(c);
+                started = true;
+            }
+        }
+    }
+    if started {
+        words.push(word);
+    }
+    words
+}
+
 const WRAPPED_COMMANDS: &[&str] = &[
     "npx", "bunx", "pnpx", "pnpm", "yarn", "bun", "uvx", "pipx", "docker", "podman", "cmd", "env",
     "sh", "bash", "zsh", "dash", "ksh",
@@ -996,18 +1063,15 @@ fn unwrapped(argv: &[String]) -> Vec<String> {
     let mut argv = argv.to_vec();
     for _ in 0..4 {
         let Some(first) = argv.first() else { break };
-        if first.contains(char::is_whitespace)
-            && first
-                .split_whitespace()
-                .next()
+        if first.contains(char::is_whitespace) {
+            let mut words = shell_words(first);
+            if words
+                .first()
                 .is_some_and(|w| WRAPPED_COMMANDS.contains(&command_base(w).as_str()))
-        {
-            let mut words: Vec<String> = first
-                .split_whitespace()
-                .map(|w| w.trim_matches(['"', '\'']).to_string())
-                .collect();
-            words.extend(argv.drain(1..));
-            argv = words;
+            {
+                words.extend(argv.drain(1..));
+                argv = words;
+            }
         }
         let rest = &argv[1..];
         let inner: Option<Vec<String>> = match command_base(&argv[0]).as_str() {
@@ -1218,9 +1282,22 @@ struct TomlDoc {
     mcp_error: Option<usize>,
 }
 
+/// How deep a TOML value may nest and how many parts a key path may have. A real config uses a
+/// handful; the limit keeps the recursion and the recorded key paths small whatever the file says.
+const TOML_DEPTH_LIMIT: usize = 64;
+
 struct TomlReader<'a> {
     src: &'a str,
     i: usize,
+    /// The tables a `[header]` has already defined; a second definition is an error.
+    defined: HashSet<Vec<String>>,
+}
+
+/// Records where `path` is written, for the paths the checks look up: those under `mcp_servers`.
+fn note_toml_key(keys: &mut TomlKeys, path: &[String], at: usize) {
+    if path.first().is_some_and(|p| p == "mcp_servers") && !keys.contains_key(path) {
+        keys.insert(path.to_vec(), at);
+    }
 }
 
 type TomlResult<T> = Result<T, ()>;
@@ -1231,7 +1308,11 @@ fn parse_toml(src: &str) -> TomlDoc {
         keys: HashMap::new(),
         mcp_error: None,
     };
-    let mut r = TomlReader { src, i: 0 };
+    let mut r = TomlReader {
+        src,
+        i: 0,
+        defined: HashSet::new(),
+    };
     let mut table: Vec<String> = Vec::new();
     // Inside `[[array.of.tables]]`: its keys are read but not stored.
     let mut sink = false;
@@ -1327,6 +1408,9 @@ impl TomlReader<'_> {
         loop {
             self.blanks();
             let at = self.i;
+            if parts.len() >= TOML_DEPTH_LIMIT {
+                return Err(());
+            }
             parts.push((self.key_part()?, at));
             self.blanks();
             if self.peek() == Some(b'.') {
@@ -1357,8 +1441,11 @@ impl TomlReader<'_> {
         }
         let names: Vec<String> = parts.iter().map(|(n, _)| n.clone()).collect();
         if !array {
+            if !self.defined.insert(names.clone()) {
+                return Err(());
+            }
             for (n, (_, at)) in parts.iter().enumerate() {
-                keys.entry(names[..=n].to_vec()).or_insert(*at);
+                note_toml_key(keys, &names[..=n], *at);
             }
         }
         *table = names;
@@ -1378,14 +1465,15 @@ impl TomlReader<'_> {
             .cloned()
             .chain(parts.iter().map(|(n, _)| n.clone()))
             .collect();
+        if path.len() > TOML_DEPTH_LIMIT {
+            return Err(());
+        }
         if !sink {
             for (n, (_, at)) in parts.iter().enumerate() {
-                doc.keys
-                    .entry(path[..table.len() + n + 1].to_vec())
-                    .or_insert(*at);
+                note_toml_key(&mut doc.keys, &path[..table.len() + n + 1], *at);
             }
         }
-        let value = self.value((!sink).then_some(&path[..]), &mut doc.keys)?;
+        let value = self.value((!sink).then_some(&path[..]), &mut doc.keys, 0)?;
         if sink {
             return Ok(());
         }
@@ -1393,7 +1481,15 @@ impl TomlReader<'_> {
     }
 
     /// `base` is the path of the value, so the keys of an inline table are recorded under it.
-    fn value(&mut self, base: Option<&[String]>, keys: &mut TomlKeys) -> TomlResult<Value> {
+    fn value(
+        &mut self,
+        base: Option<&[String]>,
+        keys: &mut TomlKeys,
+        depth: usize,
+    ) -> TomlResult<Value> {
+        if depth >= TOML_DEPTH_LIMIT && matches!(self.peek(), Some(b'[' | b'{')) {
+            return Err(());
+        }
         match self.peek() {
             Some(b'"') if self.src[self.i..].starts_with("\"\"\"") => {
                 self.multiline("\"\"\"", true)
@@ -1410,7 +1506,7 @@ impl TomlReader<'_> {
                         self.i += 1;
                         return Ok(Value::Array(items));
                     }
-                    items.push(self.value(None, keys)?);
+                    items.push(self.value(None, keys, depth + 1)?);
                     self.skip_all();
                     match self.peek() {
                         Some(b',') => self.i += 1,
@@ -1437,13 +1533,15 @@ impl TomlReader<'_> {
                     let path: Vec<String> = parts.iter().map(|(n, _)| n.clone()).collect();
                     let full: Option<Vec<String>> =
                         base.map(|b| b.iter().cloned().chain(path.iter().cloned()).collect());
+                    if full.as_ref().is_some_and(|f| f.len() > TOML_DEPTH_LIMIT) {
+                        return Err(());
+                    }
                     if let Some(full) = &full {
                         for (n, (_, at)) in parts.iter().enumerate() {
-                            keys.entry(full[..full.len() - path.len() + n + 1].to_vec())
-                                .or_insert(*at);
+                            note_toml_key(keys, &full[..full.len() - path.len() + n + 1], *at);
                         }
                     }
-                    let value = self.value(full.as_deref(), keys)?;
+                    let value = self.value(full.as_deref(), keys, depth + 1)?;
                     insert_toml(&mut table, &path, value)?;
                     self.skip_all();
                     match self.peek() {
@@ -1496,22 +1594,34 @@ impl TomlReader<'_> {
 
     fn multiline(&mut self, quote: &str, escapes: bool) -> TomlResult<Value> {
         let body = &self.src[self.i + 3..];
-        let mut end = body.find(quote).ok_or(())?;
-        // Up to two more quotes may end the string: `""""` is a quote and then the end.
-        while body[end + 3..].starts_with(&quote[..1]) && end + 3 < body.len() {
-            end += 1;
-        }
-        let raw = body[..end]
-            .strip_prefix("\r\n")
-            .or_else(|| body[..end].strip_prefix('\n'))
-            .unwrap_or(&body[..end]);
-        let out = if escapes {
-            toml_unescape(raw)?
-        } else {
-            raw.to_string()
-        };
+        let end = multiline_end(body, quote).ok_or(())?;
+        let out = multiline_value(&body[..end], escapes)?;
         self.i += 3 + end + 3;
         Ok(Value::String(out))
+    }
+}
+
+/// Where the closing quotes of a multi-line string sit in `body`, the text after the opening ones.
+fn multiline_end(body: &str, quote: &str) -> Option<usize> {
+    let mut end = body.find(quote)?;
+    // Up to two more quotes may end the string: `""""` is a quote and then the end.
+    while body[end + 3..].starts_with(&quote[..1]) && end + 3 < body.len() {
+        end += 1;
+    }
+    Some(end)
+}
+
+/// The value of the text between the quotes of a multi-line string: a line break right after the
+/// opening quotes is dropped.
+fn multiline_value(inner: &str, escapes: bool) -> TomlResult<String> {
+    let raw = inner
+        .strip_prefix("\r\n")
+        .or_else(|| inner.strip_prefix('\n'))
+        .unwrap_or(inner);
+    if escapes {
+        toml_unescape(raw)
+    } else {
+        Ok(raw.to_string())
     }
 }
 
@@ -1592,8 +1702,9 @@ fn insert_toml(
     Ok(())
 }
 
-/// The inner byte range of the `"..."` value of the TOML key at `key_at`, excluding quotes.
-fn toml_value_string(src: &str, key_at: usize) -> Option<(usize, usize)> {
+/// The inner byte range of the string value of the TOML key at `key_at`, excluding the quotes,
+/// when it reads as `expected`. A multi-line string's range runs over its lines.
+fn toml_value_string(src: &str, key_at: usize, expected: &str) -> Option<(usize, usize)> {
     let b = src.as_bytes();
     let mut i = match b.get(key_at)? {
         b'"' => string_end(b, key_at)? + 1,
@@ -1612,9 +1723,27 @@ fn toml_value_string(src: &str, key_at: usize) -> Option<(usize, usize)> {
     i = skip_blank(b, i);
     (b.get(i) == Some(&b'=')).then_some(())?;
     i = skip_blank(b, i + 1);
-    (b.get(i) == Some(&b'"') && !src[i..].starts_with("\"\"\"")).then_some(())?;
-    let close = string_end(b, i)?;
-    Some((i + 1, close))
+    let (quote, escapes) = match b.get(i)? {
+        b'"' => ("\"\"\"", true),
+        b'\'' => ("'''", false),
+        _ => return None,
+    };
+    let (start, end, value) = if src[i..].starts_with(quote) {
+        let body = &src[i + 3..];
+        let end = multiline_end(body, quote)?;
+        (
+            i + 3,
+            i + 3 + end,
+            multiline_value(&body[..end], escapes).ok()?,
+        )
+    } else if escapes {
+        let close = string_end(b, i)?;
+        (i + 1, close, toml_unescape(&src[i + 1..close]).ok()?)
+    } else {
+        let close = i + 1 + src[i + 1..].find(['\'', '\n'])?;
+        (i + 1, close, src[i + 1..close].to_string())
+    };
+    (b.get(end) == Some(&quote.as_bytes()[0]) && value == expected).then_some((start, end))
 }
 
 fn skip_blank_and_comments(src: &str, mut i: usize) -> usize {
@@ -1694,6 +1823,7 @@ fn strip_jsonc(src: &str) -> String {
         .peekable();
     let mut in_str = false;
     let mut comma: Option<usize> = None;
+    let mut prev = ' ';
     while let Some(c) = chars.next() {
         if in_str {
             out.push(c);
@@ -1707,6 +1837,7 @@ fn strip_jsonc(src: &str) -> String {
         } else if c == '"' {
             in_str = true;
             comma = None;
+            prev = c;
             out.push(c);
         } else if c == '/' && chars.peek() == Some(&'/') {
             for n in chars.by_ref() {
@@ -1729,13 +1860,17 @@ fn strip_jsonc(src: &str) -> String {
             }
         } else {
             if c == ',' {
-                comma = Some(out.len());
+                // A comma right after `{` or `[` has no member before it; leave it for the parser.
+                comma = (!matches!(prev, '{' | '[')).then_some(out.len());
             } else if matches!(c, '}' | ']') {
                 if let Some(at) = comma.take() {
                     out.replace_range(at..=at, " ");
                 }
             } else if !c.is_whitespace() {
                 comma = None;
+            }
+            if !c.is_whitespace() {
+                prev = c;
             }
             out.push(c);
         }
@@ -2120,6 +2255,47 @@ mod tests {
         assert_eq!(json["a"], "x,]");
         assert!(serde_json::from_str::<Value>(&strip_jsonc("{\"a\": [1,,]}")).is_err());
         assert!(serde_json::from_str::<Value>(&strip_jsonc("{\"a\": 1 \"b\": 2,}")).is_err());
+        for src in ["{,}", "[,]", "{\"a\": [ /* x */ ,]}", "{\"a\": {\n,\n}}"] {
+            assert!(
+                serde_json::from_str::<Value>(&strip_jsonc(src)).is_err(),
+                "{src}"
+            );
+        }
+    }
+
+    #[test]
+    fn shell_words_keep_quoted_blank_space() {
+        assert_eq!(shell_words("npx -y pkg"), ["npx", "-y", "pkg"]);
+        assert_eq!(
+            shell_words("npx --cache '/tmp/a b' \"c d\" e@1"),
+            ["npx", "--cache", "/tmp/a b", "c d", "e@1"]
+        );
+        assert_eq!(shell_words(r#"a "x \" y" b"#), ["a", "x \" y", "b"]);
+        assert_eq!(shell_words("a '' b"), ["a", "", "b"]);
+        assert_eq!(shell_words("pre'fix suf'fix"), ["prefix suffix"]);
+        assert_eq!(
+            shell_words(r"C:\Tools\npx.cmd -y p"),
+            [r"C:\Tools\npx.cmd", "-y", "p"]
+        );
+        assert_eq!(shell_words("  "), Vec::<String>::new());
+        assert_eq!(shell_words("a 'b c"), ["a", "b c"]);
+    }
+
+    #[test]
+    fn quoted_arguments_of_a_command_string_are_one_argument() {
+        let argv = |a: &[&str]| -> Vec<String> { a.iter().map(|s| s.to_string()).collect() };
+        assert_eq!(
+            unpinned(&argv(&[
+                "bash",
+                "-c",
+                "npx --cache \"/tmp/mcp cache\" demo@1.2.3"
+            ])),
+            None
+        );
+        assert_eq!(
+            unpinned(&argv(&["npx --cache '/tmp/mcp cache' demo"])),
+            Some("demo".to_string())
+        );
     }
 
     #[test]
@@ -2178,6 +2354,66 @@ trust_level = "trusted"
         assert_eq!(b["a"]["b"]["c"], "1");
         assert_eq!(json["projects"]["/p"]["trust_level"], "trusted");
         assert!(json.get("other").is_none());
+    }
+
+    #[test]
+    fn toml_reader_bounds_nesting_and_key_paths() {
+        let deep = |n: usize| format!("x = {}{}\n", "[".repeat(n), "]".repeat(n));
+        let ok = parse_toml(&format!("[mcp_servers.a]\n{}", deep(TOML_DEPTH_LIMIT)));
+        assert_eq!(ok.mcp_error, None);
+        let too_deep = parse_toml(&format!("[mcp_servers.a]\n{}", deep(TOML_DEPTH_LIMIT + 1)));
+        assert_eq!(too_deep.mcp_error, Some(16));
+        assert_eq!(parse_toml(&deep(100_000)).mcp_error, None);
+        let tables = parse_toml(&format!(
+            "[mcp_servers.a]\nx = {}1{}\n",
+            "{ a = ".repeat(100_000),
+            " }".repeat(100_000)
+        ));
+        assert_eq!(tables.mcp_error, Some(16));
+        let header = |n: usize| format!("[mcp_servers{}]\n", ".a".repeat(n));
+        assert_eq!(parse_toml(&header(TOML_DEPTH_LIMIT - 1)).mcp_error, None);
+        assert_eq!(parse_toml(&header(TOML_DEPTH_LIMIT)).mcp_error, Some(0));
+        let long = parse_toml(&format!("[x{}]\nk = 1\n", ".y".repeat(100_000)));
+        assert_eq!(long.mcp_error, None);
+        assert!(long.keys.is_empty());
+        let dotted = parse_toml(&format!("k{} = 1\n", ".y".repeat(100_000)));
+        assert!(dotted.keys.is_empty());
+    }
+
+    #[test]
+    fn toml_reader_rejects_a_table_defined_twice() {
+        let twice = parse_toml("[mcp_servers.a]\ncommand = \"x\"\n[mcp_servers.a]\nargs = []\n");
+        assert_eq!(twice.mcp_error, Some(30));
+        let parent_after_child = parse_toml(
+            "[mcp_servers.a.env]\nK = \"v\"\n[mcp_servers.a]\ncommand = \"x\"\n[mcp_servers]\n",
+        );
+        assert_eq!(parent_after_child.mcp_error, None);
+        let arrays = parse_toml("[[mcp_servers.a]]\nk = 1\n[[mcp_servers.a]]\nk = 2\n");
+        assert_eq!(arrays.mcp_error, None);
+    }
+
+    #[test]
+    fn toml_value_string_spans_cover_multiline_values() {
+        let cases = [
+            ("K = \"abc\"\n", "abc"),
+            ("K = 'abc'\n", "abc"),
+            ("K = \"\"\"abc\\\n   def\"\"\"\n", "abcdef"),
+            ("K = \"\"\"\nabc\ndef\"\"\"\n", "abc\ndef"),
+            ("K = '''abc\ndef'''\n", "abc\ndef"),
+            ("K = \"a\\tb\"\n", "a\tb"),
+        ];
+        for (src, want) in cases {
+            let (s, e) = toml_value_string(src, 0, want).expect(src);
+            assert!(
+                s <= e && src.as_bytes()[e] == src.as_bytes()[s - 1],
+                "{src:?}"
+            );
+            assert!(src[s..e].contains(&want[..1]), "{src:?}");
+            assert_eq!(toml_value_string(src, 0, "other"), None, "{src:?}");
+        }
+        let src = "K = \"\"\"abc\\\n   def\"\"\"\n";
+        let (s, e) = toml_value_string(src, 0, "abcdef").unwrap();
+        assert_eq!(&src[s..e], "abc\\\n   def");
     }
 
     #[test]

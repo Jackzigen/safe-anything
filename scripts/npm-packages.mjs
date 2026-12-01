@@ -29,7 +29,9 @@ for (const key of platforms) {
 }
 const inside = (dir, target) => {
   const rel = path.relative(dir, target)
-  return rel === '' || (!rel.startsWith('..') && !path.isAbsolute(rel))
+  return (
+    rel === '' || (rel !== '..' && !rel.startsWith(`..${path.sep}`) && !path.isAbsolute(rel))
+  )
 }
 for (const keep of [root, process.cwd(), binDir]) {
   if (inside(outDir, keep)) {

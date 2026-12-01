@@ -771,12 +771,14 @@ fn requirements(file: &FileInfo, text: &str) -> Vec<Package> {
 }
 
 fn find_from(text: &str, cursor: &mut usize, needle: &str) -> usize {
-    let at = text[*cursor..]
+    let Some(at) = text[*cursor..]
         .find(needle)
         .map(|i| *cursor + i)
         .or_else(|| text.find(needle))
-        .unwrap_or(0);
-    *cursor = at + needle.len().min(text.len() - at);
+    else {
+        return 0;
+    };
+    *cursor = at + needle.len();
     at
 }
 
@@ -795,11 +797,13 @@ fn find_member(text: &str, cursor: &mut usize, key: &str, value: impl Fn(&str) -
                     .is_some_and(|v| value(v.trim_start()))
             })
     };
-    let at = from(*cursor)
+    let Some(at) = from(*cursor)
         .or_else(|| from(0))
         .or_else(|| text.find(&needle))
-        .unwrap_or(0);
-    *cursor = at + needle.len().min(text.len() - at);
+    else {
+        return 0;
+    };
+    *cursor = at + needle.len();
     at
 }
 
@@ -841,10 +845,19 @@ pub fn findings(packages: &[Package], found: HashMap<usize, Vec<Advisory>>) -> V
             })
             .collect::<Vec<_>>()
             .join("; ");
-        let fixed = advisories
+        let fixes: Vec<(&str, &str)> = advisories
             .iter()
-            .filter_map(|a| a.fixed.clone())
-            .max_by(|a, b| version_cmp(a, b));
+            .filter_map(|a| a.fixed.as_deref().map(|f| (a.id.as_str(), f)))
+            .collect();
+        let fixed = fixes
+            .iter()
+            .map(|(_, f)| *f)
+            .max_by(|a, b| version_cmp(&p.ecosystem, a, b));
+        let apart = fixed.is_some_and(|top| {
+            fixes
+                .iter()
+                .any(|(_, f)| version_cmp(&p.ecosystem, f, top).is_ne())
+        });
         let unfixed = advisories
             .iter()
             .filter(|a| a.fixed.is_none())
@@ -858,6 +871,21 @@ pub fn findings(packages: &[Package], found: HashMap<usize, Vec<Advisory>>) -> V
             p.line,
             format!("{} {} has known vulnerabilities: {list}", p.name, p.version),
             match (fixed, unfixed.as_slice()) {
+                (Some(_), unfixed) if apart => {
+                    let each = fixes
+                        .iter()
+                        .map(|(id, f)| format!("{id} in {f}"))
+                        .collect::<Vec<_>>()
+                        .join(", ");
+                    let rest = match unfixed {
+                        [] => String::new(),
+                        [one] => format!(" {one} has no fixed version yet."),
+                        many => format!(" {} have no fixed version yet.", many.join(", ")),
+                    };
+                    format!(
+                        "No single version is known to fix every advisory ({each}); read the advisories before choosing an upgrade.{rest}"
+                    )
+                }
                 (Some(v), []) => format!("Upgrade {} to {v} or later.", p.name),
                 (Some(v), [one]) => format!(
                     "Upgrade {} to {v} or later; it does not fix {one}, which has no fixed version yet.",
@@ -876,10 +904,11 @@ pub fn findings(packages: &[Package], found: HashMap<usize, Vec<Advisory>>) -> V
     out
 }
 
-/// A version split for comparing: the numbers of the release, whether it is a
-/// pre-release (-1), a release (0) or a post-release (1), and the words and numbers
-/// that follow the release.
+/// A version split for comparing: the epoch (PyPI only), the numbers of the release,
+/// whether it is a pre-release (-1), a release (0) or a post-release (1, PyPI only),
+/// and the words and numbers that follow the release.
 struct Version {
+    epoch: String,
     release: Vec<String>,
     stage: i8,
     tags: Vec<Tag>,
@@ -892,9 +921,16 @@ enum Tag {
 }
 
 impl Version {
-    fn parse(s: &str) -> Self {
+    fn parse(ecosystem: &str, s: &str) -> Self {
+        let pypi = ecosystem == "PyPI";
         let s = s.trim().trim_start_matches(['v', 'V', '=']);
         let s = s.split('+').next().unwrap_or(s);
+        let (epoch, s) = match s.split_once('!') {
+            Some((e, rest)) if pypi && !e.is_empty() && e.bytes().all(|b| b.is_ascii_digit()) => {
+                (e.trim_start_matches('0').to_string(), rest)
+            }
+            _ => (String::new(), s),
+        };
         let mut end = 0;
         let mut chars = s.char_indices().peekable();
         while let Some((i, c)) = chars.next() {
@@ -948,7 +984,8 @@ impl Version {
             }
         }
         flush(&mut word, &mut number, &mut tags);
-        let post = matches!(tags.first(), Some(Tag::Word(_, w)) if ["post", "rev", "r"].contains(&w.as_str()));
+        let post = pypi
+            && matches!(tags.first(), Some(Tag::Word(_, w)) if ["post", "rev", "r"].contains(&w.as_str()));
         let stage = if tags.is_empty() {
             0
         } else if post {
@@ -957,6 +994,7 @@ impl Version {
             -1
         };
         Self {
+            epoch,
             release,
             stage,
             tags,
@@ -964,17 +1002,23 @@ impl Version {
     }
 }
 
-fn version_cmp(a: &str, b: &str) -> std::cmp::Ordering {
-    let (a, b) = (Version::parse(a), Version::parse(b));
+fn version_cmp(ecosystem: &str, a: &str, b: &str) -> std::cmp::Ordering {
+    let (a, b) = (Version::parse(ecosystem, a), Version::parse(ecosystem, b));
     let width = a.release.len().max(b.release.len());
     let part = |v: &Version, i: usize| v.release.get(i).cloned().unwrap_or_default();
-    (0..width)
-        .map(|i| {
-            let (x, y) = (part(&a, i), part(&b, i));
-            x.len().cmp(&y.len()).then_with(|| x.cmp(&y))
+    a.epoch
+        .len()
+        .cmp(&b.epoch.len())
+        .then_with(|| a.epoch.cmp(&b.epoch))
+        .then_with(|| {
+            (0..width)
+                .map(|i| {
+                    let (x, y) = (part(&a, i), part(&b, i));
+                    x.len().cmp(&y.len()).then_with(|| x.cmp(&y))
+                })
+                .find(|o| o.is_ne())
+                .unwrap_or(std::cmp::Ordering::Equal)
         })
-        .find(|o| o.is_ne())
-        .unwrap_or(std::cmp::Ordering::Equal)
         .then(a.stage.cmp(&b.stage))
         .then_with(|| a.tags.cmp(&b.tags))
 }
@@ -1135,16 +1179,36 @@ fn query_ids(
             }
             let mut next = Vec::new();
             for ((index, query), result) in pending.into_iter().zip(results) {
-                let ids: Vec<String> = result["vulns"]
-                    .as_array()
-                    .into_iter()
-                    .flatten()
-                    .filter_map(|v| v["id"].as_str().map(String::from))
-                    .collect();
+                let result = result
+                    .as_object()
+                    .ok_or("OSV answer unreadable: a result is not an object")?;
+                let ids: Vec<String> = match result.get("vulns") {
+                    None => Vec::new(),
+                    Some(Value::Array(vulns)) => vulns
+                        .iter()
+                        .map(|v| {
+                            v["id"]
+                                .as_str()
+                                .filter(|id| !id.is_empty())
+                                .map(String::from)
+                                .ok_or("OSV answer unreadable: an advisory in a result has no id")
+                        })
+                        .collect::<Result<_, _>>()?,
+                    Some(_) => {
+                        return Err("OSV answer unreadable: a result's vulns is not a list".into());
+                    }
+                };
+                let token = match result.get("next_page_token") {
+                    None => None,
+                    Some(Value::String(t)) => Some(t).filter(|t| !t.is_empty()),
+                    Some(_) => {
+                        return Err("OSV answer unreadable: a page token is not a string".into());
+                    }
+                };
                 if !ids.is_empty() {
                     ids_for.entry(index).or_default().extend(ids);
                 }
-                if let Some(token) = result["next_page_token"].as_str().filter(|t| !t.is_empty()) {
+                if let Some(token) = token {
                     let mut query = query;
                     query["page_token"] = json!(token);
                     next.push((index, query));
@@ -1180,13 +1244,13 @@ fn lookup_with(
                         .map(|id| {
                             let d = retrying(transport, || {
                                 let d = transport.get(&format!("/vulns/{id}"))?;
-                                if d["id"].is_string() {
+                                if d["id"].as_str() == Some(id.as_str()) {
                                     Ok(d)
                                 } else {
                                     Err(Fail {
                                         transient: true,
                                         message: format!(
-                                            "OSV answer unreadable: advisory {id} has no id"
+                                            "OSV answer unreadable: advisory {id} came back with another id"
                                         ),
                                     })
                                 }
@@ -1212,21 +1276,172 @@ fn lookup_with(
     let mut out = HashMap::new();
     for (i, ids) in ids_for {
         let p = &packages[i];
-        let mut list: Vec<Advisory> = ids
+        let mut list: Vec<(Advisory, Vec<&Value>)> = alias_groups(&ids, &details)
             .iter()
-            .filter_map(|id| details.get(id).map(|d| (id, d)))
-            .filter(|(id, d)| {
-                !d["aliases"].as_array().into_iter().flatten().any(|a| {
-                    a.as_str()
-                        .is_some_and(|a| ids.iter().any(|o| o == a && o.as_str() < id.as_str()))
-                })
+            .map(|group| {
+                let ds: Vec<&Value> = group.iter().map(|id| &details[id]).collect();
+                (merged(p, group, &ds), ds)
             })
-            .map(|(id, d)| advisory(id, d, p))
             .collect();
-        list.sort_by(|a, b| b.severity.cmp(&a.severity).then(a.id.cmp(&b.id)));
-        out.insert(i, list);
+        list.sort_by(|(a, _), (b, _)| b.severity.cmp(&a.severity).then(a.id.cmp(&b.id)));
+        settle(p, &mut list);
+        out.insert(i, list.into_iter().map(|(a, _)| a).collect());
     }
     Ok(out)
+}
+
+/// The queried ids that name one advisory, each group in id order. Two ids are one
+/// advisory when either lists the other as an alias, or both list a third.
+fn alias_groups(ids: &[String], details: &HashMap<String, Value>) -> Vec<Vec<String>> {
+    let mut sorted: Vec<&str> = ids.iter().map(String::as_str).collect();
+    sorted.sort();
+    sorted.dedup();
+    let mut links: HashMap<&str, Vec<&str>> = HashMap::new();
+    for &id in &sorted {
+        for alias in details[id]["aliases"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(Value::as_str)
+        {
+            links.entry(id).or_default().push(alias);
+            links.entry(alias).or_default().push(id);
+        }
+    }
+    let queried: HashSet<&str> = sorted.iter().copied().collect();
+    let mut grouped: HashSet<&str> = HashSet::new();
+    let mut groups = Vec::new();
+    for &start in &sorted {
+        if grouped.contains(start) {
+            continue;
+        }
+        let mut visited = HashSet::from([start]);
+        let mut stack = vec![start];
+        let mut group = Vec::new();
+        while let Some(id) = stack.pop() {
+            if queried.contains(id) {
+                grouped.insert(id);
+                group.push(id.to_string());
+            }
+            for &next in links.get(id).into_iter().flatten() {
+                if visited.insert(next) {
+                    stack.push(next);
+                }
+            }
+        }
+        group.sort();
+        groups.push(group);
+    }
+    groups
+}
+
+/// One advisory for a group of aliases: the first id, the highest severity any of them
+/// states and the latest fix any of them lists.
+fn merged(p: &Package, group: &[String], ds: &[&Value]) -> Advisory {
+    let mut all = group.iter().zip(ds).map(|(id, d)| advisory(id, d, p));
+    let mut first = all.next().expect("a group holds an id");
+    let rest: Vec<Advisory> = all.collect();
+    if let Some(severity) = ds.iter().filter_map(|d| rated(d, p)).max() {
+        first.severity = severity;
+    }
+    if first.summary.is_empty() {
+        first.summary = rest
+            .iter()
+            .map(|a| a.summary.clone())
+            .find(|s| !s.is_empty())
+            .unwrap_or_default();
+    }
+    first.fixed = first
+        .fixed
+        .into_iter()
+        .chain(rest.into_iter().filter_map(|a| a.fixed))
+        .max_by(|a, b| version_cmp(&p.ecosystem, a, b));
+    first
+}
+
+/// When the advisories name different fixes, the nearest version that none of them
+/// still lists as affected, if there is one, becomes the fix of all of them: a fix
+/// that one advisory reintroduces the problem past is not a fix to promise.
+fn settle(p: &Package, list: &mut [(Advisory, Vec<&Value>)]) {
+    let cmp = |a: &str, b: &str| version_cmp(&p.ecosystem, a, b);
+    let fixes: Vec<&str> = list
+        .iter()
+        .filter_map(|(a, _)| a.fixed.as_deref())
+        .collect();
+    let Some(top) = fixes.iter().copied().max_by(|a, b| cmp(a, b)) else {
+        return;
+    };
+    if fixes.iter().all(|f| cmp(f, top).is_eq()) {
+        return;
+    }
+    let top = top.to_string();
+    let safe = list
+        .iter()
+        .flat_map(|(_, ds)| ds.iter().flat_map(|d| matching(d, p)))
+        .flat_map(|a| a["ranges"].as_array().into_iter().flatten())
+        .flat_map(|r| r["events"].as_array().into_iter().flatten())
+        .filter_map(|e| e["fixed"].as_str())
+        .filter(|f| cmp(f, &top).is_ge())
+        .filter(|f| {
+            list.iter()
+                .filter(|(a, _)| a.fixed.is_some())
+                .all(|(_, ds)| !ds.iter().any(|d| affects(d, p, f)))
+        })
+        .min_by(|a, b| cmp(a, b))
+        .map(String::from);
+    if let Some(safe) = safe {
+        for (a, _) in list.iter_mut().filter(|(a, _)| a.fixed.is_some()) {
+            a.fixed = Some(safe.clone());
+        }
+    }
+}
+
+/// Whether `version` falls in a range or list of versions that `d` gives for the
+/// package: the events of a range are a timeline, so a fix holds only until the next
+/// introduction.
+fn affects(d: &Value, p: &Package, version: &str) -> bool {
+    let cmp = |a: &str, b: &str| version_cmp(&p.ecosystem, a, b);
+    let up_to = |event: &str| event == "0" || cmp(event, version).is_le();
+    matching(d, p).any(|a| {
+        a["versions"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(Value::as_str)
+            .any(|v| cmp(v, version).is_eq())
+            || a["ranges"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .filter(|r| r["type"].as_str() != Some("GIT"))
+                .any(|r| {
+                    let mut events: Vec<(u8, &str)> = r["events"]
+                        .as_array()
+                        .into_iter()
+                        .flatten()
+                        .filter_map(|e| {
+                            [("fixed", 0), ("last_affected", 0), ("introduced", 1)]
+                                .into_iter()
+                                .find_map(|(k, rank)| e[k].as_str().map(|v| (rank, v)))
+                        })
+                        .collect();
+                    events.sort_by(|(ra, a), (rb, b)| match (*a == "0", *b == "0") {
+                        (true, true) => ra.cmp(rb),
+                        (true, false) => std::cmp::Ordering::Less,
+                        (false, true) => std::cmp::Ordering::Greater,
+                        (false, false) => cmp(a, b).then(ra.cmp(rb)),
+                    });
+                    let mut affected = false;
+                    for (rank, event) in events {
+                        if rank == 1 {
+                            affected |= up_to(event);
+                        } else if up_to(event) {
+                            affected = false;
+                        }
+                    }
+                    affected
+                })
+    })
 }
 
 /// The base score of a CVSS v3 vector, or `None` when it is not one.
@@ -1235,7 +1450,11 @@ fn cvss3_score(vector: &str) -> Option<f64> {
     metrics.next()?.strip_prefix("CVSS:3.")?;
     let metric: HashMap<&str, &str> = metrics.filter_map(|m| m.split_once(':')).collect();
     let get = |k: &str| metric.get(k).copied();
-    let changed = get("S")? == "C";
+    let changed = match get("S")? {
+        "C" => true,
+        "U" => false,
+        _ => return None,
+    };
     let weight = |k: &str, table: &[(&str, f64)]| {
         table.iter().find(|(v, _)| Some(*v) == get(k)).map(|e| e.1)
     };
@@ -1306,8 +1525,32 @@ fn same_package(osv_name: &str, p: &Package) -> bool {
     norm(osv_name) == norm(&p.name)
 }
 
-fn advisory(id: &str, d: &Value, p: &Package) -> Advisory {
-    let sev = d["database_specific"]["severity"]
+/// The `affected` entries of an advisory that are for this package: the same
+/// ecosystem and the same name.
+fn matching<'a>(d: &'a Value, p: &'a Package) -> impl Iterator<Item = &'a Value> {
+    d["affected"].as_array().into_iter().flatten().filter(|a| {
+        a["package"]["ecosystem"]
+            .as_str()
+            .is_some_and(|e| e.eq_ignore_ascii_case(&p.ecosystem))
+            && a["package"]["name"]
+                .as_str()
+                .is_some_and(|n| same_package(n, p))
+    })
+}
+
+/// The severity the advisory states for the package, if it states one. The database's
+/// own word comes first, then the CVSS vectors of the package's `affected` entries,
+/// then the advisory's own.
+fn rated(d: &Value, p: &Package) -> Option<Severity> {
+    let top = std::iter::once(&d["severity"]);
+    let score = |vectors: &mut dyn Iterator<Item = &Value>| {
+        vectors
+            .flat_map(|v| v.as_array().into_iter().flatten())
+            .filter_map(|s| cvss3_score(s["score"].as_str()?))
+            .max_by(f64::total_cmp)
+            .map(severity_of_score)
+    };
+    d["database_specific"]["severity"]
         .as_str()
         .map(str::to_ascii_uppercase)
         .and_then(|s| match s.as_str() {
@@ -1317,34 +1560,18 @@ fn advisory(id: &str, d: &Value, p: &Package) -> Advisory {
             "LOW" => Some(Severity::Low),
             _ => None,
         })
-        .or_else(|| {
-            d["severity"]
-                .as_array()
-                .into_iter()
-                .flatten()
-                .filter_map(|s| cvss3_score(s["score"].as_str()?))
-                .max_by(f64::total_cmp)
-                .map(severity_of_score)
-        })
-        .unwrap_or(Severity::Medium);
-    let fixed = d["affected"]
-        .as_array()
-        .into_iter()
-        .flatten()
-        .filter(|a| {
-            a["package"]["name"]
-                .as_str()
-                .is_some_and(|n| same_package(n, p))
-        })
+        .or_else(|| score(&mut matching(d, p).map(|a| &a["severity"])))
+        .or_else(|| score(&mut top.into_iter()))
+}
+
+fn advisory(id: &str, d: &Value, p: &Package) -> Advisory {
+    let fixed = matching(d, p)
         .flat_map(|a| a["ranges"].as_array().into_iter().flatten())
         .flat_map(|r| r["events"].as_array().into_iter().flatten())
-        .filter_map(|e| e["fixed"].as_str().map(String::from))
-        .collect::<Vec<_>>();
-    let fixed = fixed
-        .iter()
-        .filter(|f| version_cmp(f, &p.version).is_gt())
-        .min_by(|a, b| version_cmp(a, b))
-        .cloned();
+        .filter_map(|e| e["fixed"].as_str())
+        .filter(|f| version_cmp(&p.ecosystem, f, &p.version).is_gt())
+        .min_by(|a, b| version_cmp(&p.ecosystem, a, b))
+        .map(String::from);
     Advisory {
         id: id.into(),
         summary: d["summary"]
@@ -1353,7 +1580,7 @@ fn advisory(id: &str, d: &Value, p: &Package) -> Advisory {
             .chars()
             .take(120)
             .collect(),
-        severity: sev,
+        severity: rated(d, p).unwrap_or(Severity::Medium),
         fixed,
     }
 }
@@ -1781,8 +2008,8 @@ mod tests {
             ("v1.2.3+incompatible", "1.2.3", Equal),
             ("1.0.0", "1.0.1", Less),
         ] {
-            assert_eq!(version_cmp(a, b), want, "{a} vs {b}");
-            assert_eq!(version_cmp(b, a), want.reverse(), "{b} vs {a}");
+            assert_eq!(version_cmp("PyPI", a, b), want, "{a} vs {b}");
+            assert_eq!(version_cmp("PyPI", b, a), want.reverse(), "{b} vs {a}");
         }
     }
 
@@ -1920,7 +2147,7 @@ mod tests {
 
     fn full() -> Value {
         json!({"id": "GHSA-1", "summary": "bad", "database_specific": {"severity": "CRITICAL"},
-            "affected": [{"package": {"name": "p0"}, "ranges": [{"events": [{"introduced": "0"}, {"fixed": "1.2.0"}]}]}]})
+            "affected": [{"package": {"name": "p0", "ecosystem": "npm"}, "ranges": [{"events": [{"introduced": "0"}, {"fixed": "1.2.0"}]}]}]})
     }
 
     #[test]
@@ -2155,21 +2382,277 @@ mod tests {
             p.version = current.into();
             advisory("X", &d, &p).fixed
         };
-        let d = json!({"affected": [{"package": {"name": "typing-extensions"}, "ranges": [{"events": [{"fixed": "4.0.1"}]}]}]});
+        let d = json!({"affected": [{"package": {"name": "typing-extensions", "ecosystem": "PyPI"}, "ranges": [{"events": [{"fixed": "4.0.1"}]}]}]});
         let mut p = package("typing_extensions", 1);
         p.ecosystem = "PyPI".into();
         p.version = "4.0.0".into();
         assert_eq!(advisory("X", &d, &p).fixed.as_deref(), Some("4.0.1"));
         // npm names are not folded.
-        assert_eq!(fix("typing_extensions", "4.0.0", d), None);
-        let d = json!({"affected": [{"package": {"name": "foo"}, "ranges": [{"events": [{"fixed": "2.0.0"}, {"fixed": "2.1.0"}]}]}]});
+        let npm = json!({"affected": [{"package": {"name": "typing-extensions", "ecosystem": "npm"}, "ranges": [{"events": [{"fixed": "4.0.1"}]}]}]});
+        assert_eq!(fix("typing_extensions", "4.0.0", npm.clone()), None);
+        assert_eq!(
+            fix("typing-extensions", "4.0.0", npm).as_deref(),
+            Some("4.0.1")
+        );
+        let d = json!({"affected": [{"package": {"name": "foo", "ecosystem": "npm"}, "ranges": [{"events": [{"fixed": "2.0.0"}, {"fixed": "2.1.0"}]}]}]});
         assert_eq!(
             fix("foo", "2.0.0-rc.1", d.clone()).as_deref(),
             Some("2.0.0")
         );
         assert_eq!(fix("foo", "1.0.0", d).as_deref(), Some("2.0.0"));
-        let d = json!({"affected": [{"package": {"name": "foo"}, "ranges": [
+        let d = json!({"affected": [{"package": {"name": "foo", "ecosystem": "npm"}, "ranges": [
             {"events": [{"introduced": "0"}, {"fixed": "1.5.0"}]}, {"events": [{"introduced": "2.0.0"}]}]}]});
         assert_eq!(fix("foo", "2.1.0", d), None);
+    }
+
+    #[test]
+    fn a_search_that_misses_does_not_move_the_cursor_into_a_character() {
+        let text = "\u{e9}\u{e9}\u{e9}{\"b\": {}}";
+        let mut cursor = 0;
+        assert_eq!(find_member(text, &mut cursor, "a", |_| true), 0);
+        assert_eq!(cursor, 0);
+        assert_eq!(find_from(text, &mut cursor, "\"a\""), 0);
+        assert_eq!(cursor, 0);
+        assert_eq!(find_member(text, &mut cursor, "b", |_| true), 7);
+        let text = "{\"\u{e9}\": 1, \"dependencies\": {\"\\u0061\": {\"version\": \"1.0.0\"}, \"b\": {\"version\": \"1.0.0\"}}}";
+        assert_eq!(npm(text).len(), 2);
+    }
+
+    fn osv(
+        ids: &'static [&'static str],
+        vuln: impl Fn(&str, usize) -> Result<Value, Fail> + Sync + 'static,
+    ) -> Fake {
+        Fake::new(
+            move |q, _| {
+                let vulns: Vec<Value> = ids.iter().map(|id| json!({ "id": id })).collect();
+                Ok(
+                    json!({"results": q.iter().map(|_| json!({ "vulns": vulns })).collect::<Vec<_>>()}),
+                )
+            },
+            vuln,
+        )
+    }
+
+    fn affecting(name: &str, ecosystem: &str, events: Value) -> Value {
+        json!({"package": {"name": name, "ecosystem": ecosystem}, "ranges": [{"type": "ECOSYSTEM", "events": events}]})
+    }
+
+    #[test]
+    fn merged_aliases_keep_the_highest_severity_and_the_fix() {
+        let t = osv(&["CVE-1", "GHSA-1"], |id, _| {
+            Ok(if id == "CVE-1" {
+                json!({"id": id, "aliases": ["GHSA-1"]})
+            } else {
+                json!({"id": id, "aliases": ["CVE-1"], "summary": "bad",
+                    "database_specific": {"severity": "CRITICAL"},
+                    "affected": [affecting("p0", "npm", json!([{"introduced": "0"}, {"fixed": "1.2.0"}]))]})
+            })
+        });
+        let found = lookup_with(&t, &many(1)).unwrap();
+        assert_eq!(found[&0].len(), 1);
+        let a = &found[&0][0];
+        assert_eq!(a.id, "CVE-1");
+        assert_eq!(a.severity, Severity::Critical);
+        assert_eq!(a.fixed.as_deref(), Some("1.2.0"));
+        assert_eq!(a.summary, "bad");
+    }
+
+    #[test]
+    fn an_alias_listed_by_only_one_side_or_through_a_third_id_is_reported_once() {
+        let one_way = osv(&["A-1", "B-1"], |id, _| {
+            Ok(if id == "A-1" {
+                json!({"id": id, "aliases": ["B-1"]})
+            } else {
+                json!({"id": id})
+            })
+        });
+        let found = lookup_with(&one_way, &many(1)).unwrap();
+        assert_eq!(found[&0].len(), 1);
+        assert_eq!(found[&0][0].id, "A-1");
+        let hub = osv(&["A-1", "B-1", "C-1"], |id, _| {
+            Ok(match id {
+                "A-1" => json!({"id": id, "aliases": ["X-9"]}),
+                "B-1" => json!({"id": id, "aliases": ["X-9"]}),
+                _ => json!({"id": id}),
+            })
+        });
+        let found = lookup_with(&hub, &many(1)).unwrap();
+        let ids: Vec<&str> = found[&0].iter().map(|a| a.id.as_str()).collect();
+        assert_eq!(ids, ["A-1", "C-1"]);
+    }
+
+    #[test]
+    fn advisory_details_for_another_id_are_not_trusted() {
+        let t = osv(&["GHSA-1"], |_, _| Ok(json!({"id": "GHSA-2"})));
+        let err = lookup_with(&t, &many(1)).unwrap_err();
+        assert!(err.contains("GHSA-1"), "{err}");
+        assert_eq!(t.gets.lock().unwrap()["GHSA-1"], ATTEMPTS as usize);
+    }
+
+    #[test]
+    fn a_fix_for_another_ecosystem_is_not_taken() {
+        let d = json!({"affected": [
+            affecting("foo", "PyPI", json!([{"fixed": "1.1.0"}])),
+            affecting("foo", "npm", json!([{"fixed": "2.0.0"}]))]});
+        let mut p = package("foo", 1);
+        assert_eq!(advisory("X", &d, &p).fixed.as_deref(), Some("2.0.0"));
+        p.ecosystem = "PyPI".into();
+        assert_eq!(advisory("X", &d, &p).fixed.as_deref(), Some("1.1.0"));
+        let d = json!({"affected": [{"package": {"name": "foo"}, "ranges": [{"events": [{"fixed": "2.0.0"}]}]}]});
+        assert_eq!(advisory("X", &d, &package("foo", 1)).fixed, None);
+    }
+
+    #[test]
+    fn severity_vectors_come_from_the_matching_package() {
+        let critical = "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H";
+        let low = "CVSS:3.1/AV:P/AC:H/PR:H/UI:R/S:U/C:L/I:N/A:N";
+        let entry = |name: &str, vector: &str| {
+            json!({"package": {"name": name, "ecosystem": "npm"},
+                "severity": [{"type": "CVSS_V3", "score": vector}]})
+        };
+        let p = package("foo", 1);
+        let with =
+            |affected: Vec<Value>| advisory("X", &json!({ "affected": affected }), &p).severity;
+        assert_eq!(with(vec![entry("foo", critical)]), Severity::Critical);
+        assert_eq!(
+            with(vec![entry("bar", critical), entry("foo", low)]),
+            Severity::Low
+        );
+        assert_eq!(with(vec![entry("bar", critical)]), Severity::Medium);
+        let mut other = entry("foo", critical);
+        other["package"]["ecosystem"] = json!("PyPI");
+        assert_eq!(with(vec![other]), Severity::Medium);
+    }
+
+    #[test]
+    fn a_cvss_scope_that_is_neither_changed_nor_unchanged_is_not_a_score() {
+        assert_eq!(
+            cvss3_score("CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:X/C:H/I:H/A:H"),
+            None
+        );
+        assert_eq!(
+            cvss3_score("CVSS:3.1/AV:N/AC:L/PR:N/UI:N/C:H/I:H/A:H"),
+            None
+        );
+    }
+
+    #[test]
+    fn malformed_query_results_fail_the_lookup() {
+        let answers = [
+            json!({"results": [{"vulns": "GHSA-1"}]}),
+            json!({"results": [{"vulns": {"id": "GHSA-1"}}]}),
+            json!({"results": [{"vulns": null}]}),
+            json!({"results": [{"vulns": [{"id": 1}]}]}),
+            json!({"results": [{"vulns": [{}]}]}),
+            json!({"results": [{"vulns": [{"id": ""}]}]}),
+            json!({"results": [{"vulns": [{"id": "GHSA-1"}], "next_page_token": 7}]}),
+            json!({"results": [null]}),
+            json!({"results": ["x"]}),
+        ];
+        for answer in answers {
+            let t = Fake::new(
+                {
+                    let answer = answer.clone();
+                    move |_, _| Ok(answer.clone())
+                },
+                |_, _| Ok(full()),
+            );
+            let err = lookup_with(&t, &many(1)).unwrap_err();
+            assert!(err.contains("OSV answer unreadable"), "{answer}: {err}");
+        }
+    }
+
+    #[test]
+    fn empty_query_results_and_a_missing_or_empty_page_token_end_the_query() {
+        let answers = [
+            json!({"results": [{}]}),
+            json!({"results": [{"vulns": []}]}),
+            json!({"results": [{"next_page_token": ""}]}),
+            json!({"results": [{"vulns": [], "next_page_token": ""}]}),
+        ];
+        for answer in answers {
+            let t = Fake::new(move |_, _| Ok(answer.clone()), |_, _| Ok(full()));
+            assert!(lookup_with(&t, &many(1)).unwrap().is_empty());
+        }
+    }
+
+    #[test]
+    fn pypi_epochs_come_before_release_components() {
+        let mut p = package("foo", 1);
+        p.ecosystem = "PyPI".into();
+        p.version = "2025.1".into();
+        let d = json!({"affected": [affecting("foo", "PyPI", json!([{"fixed": "1!1.0"}]))]});
+        assert_eq!(advisory("X", &d, &p).fixed.as_deref(), Some("1!1.0"));
+        p.version = "1!1.0".into();
+        let d = json!({"affected": [affecting("foo", "PyPI", json!([{"fixed": "2025.1"}, {"fixed": "2!0.1"}]))]});
+        assert_eq!(advisory("X", &d, &p).fixed.as_deref(), Some("2!0.1"));
+        let found = HashMap::from([(
+            0,
+            vec![
+                known("A", Severity::High, Some("2025.1")),
+                known("B", Severity::High, Some("1!1.0")),
+            ],
+        )]);
+        let mut p = package("foo", 1);
+        p.ecosystem = "PyPI".into();
+        assert_eq!(
+            findings(&[p], found)[0].fix,
+            "No single version is known to fix every advisory (A in 2025.1, B in 1!1.0); read the advisories before choosing an upgrade."
+        );
+    }
+
+    #[test]
+    fn an_npm_post_tag_is_a_pre_release() {
+        let mut p = package("foo", 1);
+        p.version = "1.0.0-post.1".into();
+        let d = json!({"affected": [affecting("foo", "npm", json!([{"fixed": "1.0.0"}]))]});
+        assert_eq!(advisory("X", &d, &p).fixed.as_deref(), Some("1.0.0"));
+        p.ecosystem = "PyPI".into();
+        p.version = "1.0.0.post1".into();
+        let d = json!({"affected": [affecting("foo", "PyPI", json!([{"fixed": "1.0.0"}]))]});
+        assert_eq!(advisory("X", &d, &p).fixed, None);
+    }
+
+    fn upgrade(details: &'static [(&'static str, Value)]) -> Vec<Advisory> {
+        let t = osv(&["A-1", "B-1"], move |id, _| {
+            Ok(details.iter().find(|(i, _)| *i == id).unwrap().1.clone())
+        });
+        lookup_with(&t, &many(1)).unwrap().remove(&0).unwrap()
+    }
+
+    #[test]
+    fn a_shared_upgrade_must_not_land_in_a_range_that_comes_back() {
+        let a = json!({"id": "A-1", "affected": [affecting("p0", "npm",
+            json!([{"introduced": "0"}, {"fixed": "1.1.0"}, {"introduced": "2.0.0"}]))]});
+        let b = json!({"id": "B-1", "affected": [affecting("p0", "npm",
+            json!([{"introduced": "0"}, {"fixed": "2.1.0"}]))]});
+        let stuck = Box::leak(Box::new([("A-1", a.clone()), ("B-1", b.clone())]));
+        let list = upgrade(stuck);
+        let fixes: Vec<_> = list.iter().map(|a| a.fixed.as_deref()).collect();
+        assert_eq!(fixes, [Some("1.1.0"), Some("2.1.0")]);
+        let f = findings(&many(1), HashMap::from([(0, list)]));
+        assert!(f[0].fix.starts_with("No single version"), "{}", f[0].fix);
+        assert!(f[0].fix.contains("A-1 in 1.1.0"), "{}", f[0].fix);
+        assert!(f[0].fix.contains("B-1 in 2.1.0"), "{}", f[0].fix);
+
+        let a = json!({"id": "A-1", "affected": [affecting("p0", "npm",
+            json!([{"introduced": "0"}, {"fixed": "1.1.0"}, {"introduced": "2.0.0"}, {"fixed": "2.2.0"}]))]});
+        let rescued = Box::leak(Box::new([("A-1", a), ("B-1", b)]));
+        let list = upgrade(rescued);
+        let fixes: Vec<_> = list.iter().map(|a| a.fixed.as_deref()).collect();
+        assert_eq!(fixes, [Some("2.2.0"), Some("2.2.0")]);
+        let f = findings(&many(1), HashMap::from([(0, list)]));
+        assert_eq!(f[0].fix, "Upgrade p0 to 2.2.0 or later.");
+    }
+
+    #[test]
+    fn a_shared_upgrade_that_is_safe_for_every_advisory_is_kept() {
+        let a = json!({"id": "A-1", "affected": [affecting("p0", "npm",
+            json!([{"introduced": "0"}, {"fixed": "1.1.0"}]))]});
+        let b = json!({"id": "B-1", "affected": [affecting("p0", "npm",
+            json!([{"introduced": "0"}, {"fixed": "1.3.0"}]))]});
+        let list = upgrade(Box::leak(Box::new([("A-1", a), ("B-1", b)])));
+        let f = findings(&many(1), HashMap::from([(0, list)]));
+        assert_eq!(f[0].fix, "Upgrade p0 to 1.3.0 or later.");
     }
 }
