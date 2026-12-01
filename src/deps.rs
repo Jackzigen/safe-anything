@@ -445,6 +445,24 @@ fn registry_source(value: &str) -> bool {
         .any(|prefix| value.starts_with(prefix))
 }
 
+/// The text of a TOML string value, ignoring whatever follows its closing quote (a comment).
+fn toml_string(value: &str) -> Option<String> {
+    let value = value.trim();
+    if let Some(literal) = value.strip_prefix('\'') {
+        return literal.split_once('\'').map(|(text, _)| text.to_string());
+    }
+    let mut chars = value.strip_prefix('"')?.chars();
+    let mut text = String::new();
+    while let Some(c) = chars.next() {
+        match c {
+            '"' => return Some(text),
+            '\\' => text.push(chars.next()?),
+            c => text.push(c),
+        }
+    }
+    None
+}
+
 fn toml_packages(file: &FileInfo, text: &str, eco: &str, need_source: bool) -> Vec<Package> {
     #[derive(PartialEq)]
     enum Table {
@@ -513,8 +531,8 @@ fn toml_packages(file: &FileInfo, text: &str, eco: &str, need_source: bool) -> V
                     && key.trim() == "type"
                 {
                     p.local |= matches!(
-                        v.trim().trim_matches('"'),
-                        "git" | "directory" | "file" | "url"
+                        toml_string(v).as_deref(),
+                        Some("git" | "directory" | "file" | "url")
                     );
                 }
             }
@@ -925,6 +943,13 @@ struct Version {
     release: Vec<String>,
     stage: i8,
     tags: Vec<Tag>,
+    pre: Vec<PreId>,
+}
+
+#[derive(PartialEq, Eq, PartialOrd, Ord)]
+enum PreId {
+    Number(usize, String),
+    Word(String),
 }
 
 #[derive(PartialEq, Eq, PartialOrd, Ord)]
@@ -960,6 +985,28 @@ impl Version {
             .collect();
         while release.last().is_some_and(String::is_empty) {
             release.pop();
+        }
+        if matches!(ecosystem, "npm" | "crates.io") {
+            let pre: Vec<PreId> = s[end..]
+                .trim_start_matches('-')
+                .split('.')
+                .filter(|id| !id.is_empty())
+                .map(|id| {
+                    if id.bytes().all(|b| b.is_ascii_digit()) {
+                        let n = id.trim_start_matches('0').to_string();
+                        PreId::Number(n.len(), n)
+                    } else {
+                        PreId::Word(id.to_string())
+                    }
+                })
+                .collect();
+            return Self {
+                epoch,
+                release,
+                stage: if pre.is_empty() { 0 } else { -1 },
+                tags: Vec::new(),
+                pre,
+            };
         }
         let mut tags = Vec::new();
         let mut word = String::new();
@@ -1011,6 +1058,7 @@ impl Version {
             release,
             stage,
             tags,
+            pre: Vec::new(),
         }
     }
 }
@@ -1034,6 +1082,7 @@ fn version_cmp(ecosystem: &str, a: &str, b: &str) -> std::cmp::Ordering {
         })
         .then(a.stage.cmp(&b.stage))
         .then_with(|| a.tags.cmp(&b.tags))
+        .then_with(|| a.pre.cmp(&b.pre))
 }
 
 /// How many times a request that failed in a way that may pass is sent in all.
@@ -1942,6 +1991,31 @@ mod tests {
     }
 
     #[test]
+    fn toml_source_types_are_decoded_before_they_are_classified() {
+        let source = |kind: &str| {
+            format!(
+                "[[package]]\nname = \"foo\"\nversion = \"1.0.0\"\n\n[package.source]\ntype = {kind}\nurl = \"x\"\n"
+            )
+        };
+        for kind in [
+            "'git'",
+            "\"git\"  # comment",
+            "'directory' # c",
+            "\"file\"#c",
+            "\"url\"",
+        ] {
+            assert_eq!(lock("poetry.lock", &source(kind)), [], "{kind}");
+        }
+        for kind in ["\"legacy\"  # mirror", "'legacy'"] {
+            assert_eq!(
+                lock("poetry.lock", &source(kind)),
+                [row("foo", "1.0.0", 3)],
+                "{kind}"
+            );
+        }
+    }
+
+    #[test]
     fn cargo_git_source_with_registry_in_its_url_is_not_a_registry() {
         let cargo = "[[package]]\nname = \"a\"\nversion = \"1.0.0\"\nsource = \"git+https://github.com/x/registry#abc\"\n\n[[package]]\nname = \"b\"\nversion = \"1.0.0\"\nsource = \"registry+https://github.com/rust-lang/crates.io-index\"\n\n[[package]]\nname = \"c\"\nversion = \"1.0.0\"\nsource = \"sparse+https://index.crates.io/\"\n";
         assert_eq!(
@@ -2023,6 +2097,50 @@ mod tests {
             assert_eq!(version_cmp("PyPI", a, b), want, "{a} vs {b}");
             assert_eq!(version_cmp("PyPI", b, a), want.reverse(), "{b} vs {a}");
         }
+    }
+
+    #[test]
+    fn npm_and_cargo_versions_order_pre_releases_by_semver_identifiers() {
+        use std::cmp::Ordering::*;
+        for ecosystem in ["npm", "crates.io"] {
+            for (a, b, want) in [
+                ("1.1.0-beta", "1.1.0-dev", Less),
+                ("1.1.0-dev", "1.1.0-rc.1", Less),
+                ("1.0.0-alpha", "1.0.0-alpha.1", Less),
+                ("1.0.0-alpha.2", "1.0.0-alpha.10", Less),
+                ("1.0.0-alpha.1", "1.0.0-alpha.beta", Less),
+                ("1.0.0-1", "1.0.0-alpha", Less),
+                ("1.0.0-B", "1.0.0-a", Less),
+                ("1.0.0-rc.1", "1.0.0", Less),
+                ("1.0.0-rc.1+build.5", "1.0.0-rc.1", Equal),
+                ("1.0.0-a.b.c", "1.0.0-a.b", Greater),
+            ] {
+                assert_eq!(
+                    version_cmp(ecosystem, a, b),
+                    want,
+                    "{ecosystem}: {a} vs {b}"
+                );
+                assert_eq!(
+                    version_cmp(ecosystem, b, a),
+                    want.reverse(),
+                    "{ecosystem}: {b} vs {a}"
+                );
+            }
+        }
+        assert_eq!(version_cmp("PyPI", "1.1.0b1", "1.1.0.dev1"), Greater);
+        assert_eq!(version_cmp("PyPI", "1.1.0-beta", "1.1.0-dev"), Greater);
+    }
+
+    #[test]
+    fn a_shared_npm_upgrade_is_not_a_pre_release_that_a_lexically_later_fix_still_affects() {
+        let a = json!({"id": "A-1", "affected": [affecting("p0", "npm",
+            json!([{"introduced": "0"}, {"fixed": "1.1.0-dev"}]))]});
+        let b = json!({"id": "B-1", "affected": [affecting("p0", "npm",
+            json!([{"introduced": "0"}, {"fixed": "1.1.0-beta"}]))]});
+        let details = Box::leak(Box::new([("A-1", a), ("B-1", b)]));
+        let list = upgrade(details);
+        let fixes: Vec<_> = list.iter().map(|a| a.fixed.as_deref()).collect();
+        assert_eq!(fixes, [Some("1.1.0-dev"), Some("1.1.0-dev")]);
     }
 
     fn package(name: &str, line: usize) -> Package {

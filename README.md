@@ -203,7 +203,7 @@ doing.
 | [anthropics/skills](https://github.com/anthropics/skills) | 392 | 6 | `innerHTML` in local review pages (5), `shell=True` in a script that runs commands by design |
 | [vercel-labs/agent-skills](https://github.com/vercel-labs/agent-skills) | 439 | 0 | |
 | [rust-anything](https://github.com/erkamyaman/rust-anything) | 3,134 | 6 | `innerHTML` in GIF demo pages (5), an action on `@master` |
-| safe-anything itself | 82 | 0 | checked in CI on every push |
+| safe-anything itself | 83 | 0 | checked in CI on every push |
 
 <p align="center">
   <img src="docs/assets/express-clean.gif" alt="safe-anything on expressjs/express: no problems found, 216 files scanned in 0.03 s." width="820">

@@ -1303,6 +1303,7 @@ fn python_pinned(pkg: &str) -> bool {
     let tail = pkg.rsplit_once('@').map(|(_, tail)| tail);
     if pkg.starts_with("git+") {
         return tail.is_some_and(|r| {
+            let r = r.split_once('#').map_or(r, |(revision, _)| revision);
             !r.contains('/')
                 && (r.len() >= 7 && r.chars().all(|c| c.is_ascii_hexdigit()) || version_tag(r))
         });
@@ -2441,6 +2442,33 @@ mod tests {
                     "cmd",
                 ],
                 Some("git+https://github.com/e/r@2026-dev"),
+            ),
+            (
+                &[
+                    "uvx",
+                    "--from",
+                    "git+https://github.com/e/r@0123456789abcdef0123456789abcdef01234567#subdirectory=mcp",
+                    "cmd",
+                ],
+                None,
+            ),
+            (
+                &[
+                    "uvx",
+                    "--from",
+                    "git+https://github.com/e/r@v1.2.3#subdirectory=mcp",
+                    "cmd",
+                ],
+                None,
+            ),
+            (
+                &[
+                    "uvx",
+                    "--from",
+                    "git+https://github.com/e/r@main#subdirectory=mcp",
+                    "cmd",
+                ],
+                Some("git+https://github.com/e/r@main#subdirectory=mcp"),
             ),
             (
                 &["uvx", "--from", "git+https://github.com/e/r@1.2.3", "cmd"],

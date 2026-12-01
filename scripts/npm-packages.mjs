@@ -48,8 +48,9 @@ const real = (target) => {
   }
 }
 const binaries = platforms.map((key) => path.join(binDir, `npm-${key}`, exeOf(key)))
+const inputs = ['npm/safe-anything', 'README.md', 'LICENSE'].map((file) => path.join(root, file))
 const realOut = real(outDir)
-for (const keep of [root, process.cwd(), binDir, ...binaries]) {
+for (const keep of [root, process.cwd(), binDir, ...binaries, ...inputs]) {
   if (inside(outDir, keep) || inside(realOut, real(keep))) {
     console.error(`refusing to delete ${outDir}: it contains ${keep}`)
     process.exit(2)
