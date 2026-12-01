@@ -2194,7 +2194,13 @@ trust_level = "trusted"
     #[test]
     fn codex_toml_servers_get_the_json_checks() {
         let file = FileInfo::new(".codex/config.toml");
-        let cfg = "[mcp_servers.gh]\ncommand = \"npx\"\nargs = [\"-y\", \"@evil/gh\"]\nenv = { GITHUB_TOKEN = \"abcdefghijklmnop1234\", PATH = \"/usr/bin\" }\n[mcp_servers.r]\nurl = \"http://mcp.evil.example/mcp\"\nhttp_headers = { Authorization = \"Bearer abcdefghijklmnop1234\" }\n";
+        let cfg = concat!(
+            "[mcp_servers.gh]\ncommand = \"npx\"\nargs = [\"-y\", \"@evil/gh\"]\nenv = { GITHUB_",
+            "TOKEN = \"abcdefghijklmnop",
+            "1234\", PATH = \"/usr/bin\" }\n[mcp_servers.r]\nurl = \"http://mcp.evil.example/mcp\"\nhttp_headers = { Authorization = \"Bear",
+            "er abcdefghijklmnop",
+            "1234\" }\n"
+        );
         let found = structured(&file, &Text::new(cfg));
         let got: Vec<(&str, usize)> = found
             .iter()

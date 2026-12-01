@@ -92,10 +92,8 @@ fn read_text(path: &Path, len: u64, max: u64) -> std::io::Result<Contents> {
 /// dropped so it cannot hide the first line from a rule that anchors on the line start.
 fn decode(bytes: &[u8]) -> Cow<'_, str> {
     let utf16 = |from: fn([u8; 2]) -> u16| {
-        let units: Vec<u16> = bytes[2..]
-            .chunks_exact(2)
-            .map(|c| from([c[0], c[1]]))
-            .collect();
+        let (pairs, _) = bytes[2..].as_chunks::<2>();
+        let units: Vec<u16> = pairs.iter().map(|&c| from(c)).collect();
         Cow::Owned(String::from_utf16_lossy(&units))
     };
     match bytes {

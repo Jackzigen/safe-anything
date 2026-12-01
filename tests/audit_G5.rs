@@ -155,7 +155,9 @@ fn a5_3_codex_toml_servers_are_checked() {
     let d = Dir::new();
     d.write(
         ".codex/config.toml",
-        "[mcp_servers.gh]\ncommand = \"npx\"\nargs = [\"-y\", \"@evil/gh-mcp\"]\nenv = { GITHUB_PERSONAL_ACCESS_TOKEN = \"abcdefghijklmnop1234\" }\n\n[mcp_servers.r]\nurl = \"http://mcp.evil.example/mcp\"\nhttp_headers = { Authorization = \"Bearer abcdefghijklmnop1234\" }\n\n[mcp_servers.ok]\ncommand = \"npx\"\nargs = [\"-y\", \"pkg@1.2.3\"]\n\n[mcp_servers.ok.env]\nTOKEN = \"${TOKEN}\"\n\n[mcp_servers.sec.env]\nAPI_TOKEN = \"abcdefghijklmnop1234\"\n",
+        concat!(
+            "[mcp_servers.gh]\ncommand = \"npx\"\nargs = [\"-y\", \"@evil/gh-mcp\"]\nenv = { GITHUB_PERSONAL_ACCESS_", "TOKEN = \"abcdefghijklmnop", "1234\" }\n\n[mcp_servers.r]\nurl = \"http://mcp.evil.example/mcp\"\nhttp_headers = { Authorization = \"Bear", "er abcdefghijklmnop", "1234\" }\n\n[mcp_servers.ok]\ncommand = \"npx\"\nargs = [\"-y\", \"pkg@1.2.3\"]\n\n[mcp_servers.ok.env]\nTOKEN = \"${TOKEN}\"\n\n[mcp_servers.sec.env]\nAPI_TO", "KEN = \"abcdefghijklmnop", "1234\"\n"
+        ),
     );
     let found = d.scan();
     let in_codex: Vec<(String, u64)> = found

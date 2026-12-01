@@ -339,7 +339,7 @@ fn a_long_single_line_is_scanned_in_linear_time() {
         ("bundle.js", "eval(x);".repeat(50_000), "code.eval"),
         (
             "pw.js",
-            "password=\"abcdefgh12\" ".repeat(20_000),
+            concat!("pass", "word=\"abcdefgh", "12\" ").repeat(20_000),
             "secret.hardcoded-password",
         ),
         (

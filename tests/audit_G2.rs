@@ -527,7 +527,7 @@ fn utf8_bom_does_not_hide_the_first_line() {
     let dir = Tmp::new();
     dir.write(
         ".env",
-        "\u{feff}DB_PASSWORD=Xk9fQ2mZp4Lr7TnV8wYb3\n".as_bytes(),
+        concat!("\u{feff}DB_PASS", "WORD=Xk9fQ2mZp4", "Lr7TnV8wYb3\n").as_bytes(),
     );
     let out = cmd()
         .arg(dir.path())
@@ -758,7 +758,10 @@ fn a_tracked_file_that_gitignore_lists_is_still_scanned() {
         return;
     }
     dir.write(".gitignore", ".env\nignored.js\n");
-    dir.write(".env", "DB_PASSWORD=Xk9fQ2mZp4Lr7TnV8wYb3\n");
+    dir.write(
+        ".env",
+        concat!("DB_PASS", "WORD=Xk9fQ2mZp4", "Lr7TnV8wYb3\n"),
+    );
     dir.write("ignored.js", "eval(x)\n");
     dir.write("sub/node_modules/pkg/tracked.js", "eval(x)\n");
     assert!(git(
@@ -777,7 +780,10 @@ fn an_untracked_ignored_env_stays_hidden() {
         return;
     }
     dir.write(".gitignore", ".env\n");
-    dir.write(".env", "DB_PASSWORD=Xk9fQ2mZp4Lr7TnV8wYb3\n");
+    dir.write(
+        ".env",
+        concat!("DB_PASS", "WORD=Xk9fQ2mZp4", "Lr7TnV8wYb3\n"),
+    );
     assert!(paths(dir.path(), &[]).is_empty());
 }
 

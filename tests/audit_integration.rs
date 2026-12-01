@@ -196,7 +196,15 @@ fn secrets_echoed_by_non_secret_rules_are_masked_in_every_output() {
     let dir = TempDir::new();
     dir.write(
         "Dockerfile",
-        "FROM node:18\nENV DB_PASSWORD=Sup3rS3cretPassw0rd\nARG NPM_TOKEN=\"quoted Sup3rQuotedTokenValue\"\nENV API_SECRET spaced Sup3rSpacedSecretValue\n",
+        concat!(
+            "FROM node:18\nENV DB_PASS",
+            "WORD=Sup3rS3cret",
+            "Passw0rd\nARG NPM_TO",
+            "KEN=\"quoted Sup3rQuoted",
+            "TokenValue\"\nENV API_SEC",
+            "RET spaced Sup3rSpaced",
+            "SecretValue\n"
+        ),
     );
     dir.write(
         "q.sql",

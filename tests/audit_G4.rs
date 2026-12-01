@@ -4,6 +4,8 @@ use std::sync::atomic::{AtomicU64, Ordering};
 
 static COUNTER: AtomicU64 = AtomicU64::new(0);
 
+const PK: &str = concat!("PRIVATE ", "KEY");
+
 struct TempDir(PathBuf);
 
 impl TempDir {
@@ -128,7 +130,7 @@ fn gitlab_token_tail_is_masked() {
 
 #[test]
 fn private_key_embeddings_are_detected() {
-    let hdr = "-----BEGIN RSA PRIVATE KEY-----";
+    let hdr = format!("-----BEGIN RSA {PK}-----");
     let cases: Vec<(&str, String)> = vec![
         ("ci.yml", format!("key: |\n  {hdr}\n  {B64}\n  abc\n")),
         ("a.sh", format!("# {hdr}\n# {B64}\n")),
@@ -136,7 +138,7 @@ fn private_key_embeddings_are_detected() {
         ("a.java", format!("/*\n * {hdr}\n * {B64}\n */\n")),
         (
             "k.asc",
-            format!("-----BEGIN PGP PRIVATE KEY BLOCK-----\n\nlQVYBGJ{B64}\n"),
+            format!("-----BEGIN PGP {PK} BLOCK-----\n\nlQVYBGJ{B64}\n"),
         ),
         (
             "k.pem",
@@ -150,7 +152,7 @@ fn private_key_embeddings_are_detected() {
         ("k.pem", format!("{hdr}\r\n{B64}\r\n")),
         (
             "k.json",
-            format!("{{\"k\":\"{hdr}\\n\\n{B64}\\n-----END RSA PRIVATE KEY-----\\n\"}}"),
+            format!("{{\"k\":\"{hdr}\\n\\n{B64}\\n-----END RSA {PK}-----\\n\"}}"),
         ),
     ];
     for (name, src) in &cases {
@@ -169,22 +171,22 @@ fn private_key_mentions_in_prose_are_not_keys() {
     for (name, src) in [
         (
             "README.md",
-            "It starts with -----BEGIN OPENSSH PRIVATE KEY----- in the file.\n",
+            format!("It starts with -----BEGIN OPENSSH {PK}----- in the file.\n"),
         ),
         (
             "d.json",
-            "{\"k\": \"-----BEGIN PRIVATE KEY-----\\nYOUR_KEY_HERE\\n-----END PRIVATE KEY-----\\n\"}",
+            format!("{{\"k\": \"-----BEGIN {PK}-----\\nYOUR_KEY_HERE\\n-----END {PK}-----\\n\"}}"),
         ),
         (
             "d.json",
-            "{\"k\": \"-----BEGIN PRIVATE KEY-----\\n and ends with -----END PRIVATE KEY-----\\n\"}",
+            format!("{{\"k\": \"-----BEGIN {PK}-----\\n and ends with -----END {PK}-----\\n\"}}"),
         ),
         (
             "d.md",
-            "-----BEGIN PRIVATE KEY-----\n<paste the key here>\n-----END PRIVATE KEY-----\n",
+            format!("-----BEGIN {PK}-----\n<paste the key here>\n-----END {PK}-----\n"),
         ),
     ] {
-        let s = scan(&[(name, src)]);
+        let s = scan(&[(name, &src)]);
         assert!(!s.has("secret.private-key"), "{name} {src:?}: {}", s.raw);
     }
 }
@@ -192,8 +194,8 @@ fn private_key_mentions_in_prose_are_not_keys() {
 #[test]
 fn json_private_key_is_masked_through_mixed_escapes() {
     let body2 = "SECONDLINEBODYSECONDLINEBODYSECONDLINEBODY12";
-    let hdr = "-----BEGIN PRIVATE KEY-----";
-    let end = "-----END PRIVATE KEY-----";
+    let hdr = format!("-----BEGIN {PK}-----");
+    let end = format!("-----END {PK}-----");
     for sep in ["\\r\\n", "\\n\\n", "\\n\\r\\n"] {
         let src = format!("{{\"private_key\":\"{hdr}\\n{B64}{sep}{body2}\\n{end}\\n\"}}");
         let s = scan(&[("sa.json", &src)]);
@@ -239,9 +241,9 @@ fn env_values_with_punctuation_and_spaces_are_reported() {
         assert!(!s.raw.contains(tail), "{value} leaked: {}", s.raw);
     }
     for src in [
-        "DB_PASSWORD=\"Zq7Wd0000K x9FakeValueQ7mZ\"\n".to_string(),
-        "DB_PASSWORD='Zq7Wd0000K x9FakeValueQ7mZ'\n".to_string(),
-        "DB_PASSWORD=\"Zq7Wd0000K\\\"x9FakeValueQ7mZ\"\n".to_string(),
+        concat!("DB_PASS", "WORD=\"Zq7Wd0000K x9Fake", "ValueQ7mZ\"\n").to_string(),
+        concat!("DB_PASS", "WORD='Zq7Wd0000K x9Fake", "ValueQ7mZ'\n").to_string(),
+        concat!("DB_PASS", "WORD=\"Zq7Wd0000K\\\"x9Fake", "ValueQ7mZ\"\n").to_string(),
     ] {
         let s = scan(&[(".env", &src)]);
         assert_eq!(s.lines("secret.env-file"), vec![1], "{src}: {}", s.raw);
@@ -253,18 +255,27 @@ fn env_values_with_punctuation_and_spaces_are_reported() {
 fn env_short_real_passwords_are_reported() {
     let s = scan(&[(
         ".env",
-        "DB_PASSWORD=Xk9fQ2mZ7pLwRr\nSMTP_PASS=hunter2hunter2\nJWT_SECRET=Aa1Bb2Cc3\n",
+        concat!(
+            "DB_PASS",
+            "WORD=Xk9fQ2",
+            "mZ7pLwRr\nSMTP_PASS=hunter2",
+            "hunter2\nJWT_SEC",
+            "RET=Aa1Bb2Cc3\n"
+        ),
     )]);
     assert_eq!(s.lines("secret.env-file"), vec![1, 2, 3], "{}", s.raw);
     assert!(!s.raw.contains("hunter2hunter2"), "{}", s.raw);
-    let s = scan(&[(".env.example", "DB_PASSWORD=Xk9fQ2mZ7pLwRr\n")]);
+    let s = scan(&[(
+        ".env.example",
+        concat!("DB_PASS", "WORD=Xk9fQ2", "mZ7pLwRr\n"),
+    )]);
     assert_eq!(s.lines("secret.env-example-value"), vec![1], "{}", s.raw);
 }
 
 #[test]
 fn env_short_values_that_are_not_secrets_stay_quiet() {
     let src = concat!(
-        "DB_PASSWORD=postgres\n",
+        concat!("DB_PASS", "WORD=postgres\n"),
         "SECRET_KEY=secret_key_here\n",
         "API_KEY=insert-key-here\n",
         "PASSWORD=12345678\n",
@@ -297,7 +308,7 @@ fn env_public_prefixed_secrets_are_reported() {
         "NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY=pk_live_51Habcdefghijklmnop\n",
         "NEXT_PUBLIC_MAPBOX_TOKEN=pk.eyJ1IjoiYWNtZSIsImEiOiJjbGZvbyJ9\n",
         "NEXT_PUBLIC_POSTHOG_TOKEN=phc_abcdefghijklmnopqrstuvwxyz0123\n",
-        "NEXT_PUBLIC_SEARCH_API_KEY=a63d9f0c2b7e4d18a5f3\n",
+        concat!("NEXT_PUBLIC_SEARCH_API_", "KEY=a63d9f0c2b", "7e4d18a5f3\n"),
         "VITE_API_TOKEN=your-token-here\n",
     );
     assert_eq!(rules_of(&[(".env", quiet)]), vec![], "{quiet}");
