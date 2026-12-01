@@ -139,6 +139,8 @@ pub struct Finding {
     pub message: String,
     pub fix: String,
     pub snippet: String,
+    #[serde(skip)]
+    pub fingerprint: String,
     pub cwe: String,
     pub owasp: String,
     pub learn_more: String,
@@ -166,6 +168,7 @@ impl Finding {
             message,
             fix,
             snippet,
+            fingerprint: String::new(),
             cwe: r.cwe.to_string(),
             owasp: r.owasp.to_string(),
             learn_more: r.learn_more.to_string(),
@@ -184,8 +187,46 @@ pub struct Report {
     /// Binary lockfiles (`bun.lockb`, bun before 1.2), so their packages were not checked.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub lockfiles_binary: Vec<String>,
+    /// Files and folders that could not be read, so nothing in them was checked.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub unreadable: Vec<String>,
     pub elapsed_ms: u64,
     pub dependency_check: DependencyCheck,
+}
+
+impl Report {
+    /// What the scan could not cover, one sentence each; empty when it covered everything it was
+    /// asked to. Lockfiles that were skipped only count when the dependency check was asked for.
+    pub fn incomplete(&self) -> Vec<String> {
+        let mut reasons = Vec::new();
+        if let DependencyCheck::Failed(e) = &self.dependency_check {
+            reasons.push(format!("the dependency check did not complete: {e}"));
+        }
+        if !matches!(self.dependency_check, DependencyCheck::Skipped) {
+            let lockfiles = self.lockfiles_too_large.len() + self.lockfiles_binary.len();
+            if lockfiles > 0 {
+                reasons.push(format!(
+                    "{lockfiles} lockfile{} not checked for vulnerable dependencies (named below)",
+                    if lockfiles == 1 { " was" } else { "s were" }
+                ));
+            }
+        }
+        if !self.unreadable.is_empty() {
+            const SHOWN: usize = 5;
+            let n = self.unreadable.len();
+            let mut named = self.unreadable[..n.min(SHOWN)].join(", ");
+            if n > SHOWN {
+                named.push_str(&format!(" and {} more", n - SHOWN));
+            }
+            reasons.push(format!(
+                "{n} file{} or folder{} could not be read and {} not scanned: {named}",
+                if n == 1 { "" } else { "s" },
+                if n == 1 { "" } else { "s" },
+                if n == 1 { "was" } else { "were" },
+            ));
+        }
+        reasons
+    }
 }
 
 #[derive(Debug, Default, Clone, Serialize)]
@@ -237,6 +278,7 @@ pub fn scan(root: &Path, options: &Options) -> std::io::Result<Report> {
         packages_checked: scanned.packages.len(),
         lockfiles_too_large: scanned.lockfiles_too_large,
         lockfiles_binary: scanned.lockfiles_binary,
+        unreadable: scanned.unreadable,
         findings: scanned.findings,
         ..Report::default()
     };
@@ -256,8 +298,9 @@ pub fn scan(root: &Path, options: &Options) -> std::io::Result<Report> {
         }
     }
     report.elapsed_ms = started.elapsed().as_millis() as u64;
-    report
-        .findings
-        .sort_by(|a, b| (&a.path, a.line, &a.rule).cmp(&(&b.path, b.line, &b.rule)));
+    report.findings.sort_by(|a, b| {
+        (&a.path, a.line, &a.rule, &a.snippet, &a.message)
+            .cmp(&(&b.path, b.line, &b.rule, &b.snippet, &b.message))
+    });
     Ok(report)
 }

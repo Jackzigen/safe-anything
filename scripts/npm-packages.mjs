@@ -19,16 +19,31 @@ if (cargoVersion !== version) {
 
 const platforms = ['darwin-arm64', 'darwin-x64', 'linux-arm64', 'linux-x64', 'win32-x64']
 
-fs.rmSync(outDir, { recursive: true, force: true })
-const pkgDir = path.join(outDir, 'safe-anything')
-fs.cpSync(path.join(root, 'npm/safe-anything'), pkgDir, { recursive: true })
+const exeOf = (key) => (key.startsWith('win32') ? 'safe-anything.exe' : 'safe-anything')
 for (const key of platforms) {
-  const exe = key.startsWith('win32') ? 'safe-anything.exe' : 'safe-anything'
-  const from = path.join(binDir, `npm-${key}`, exe)
+  const from = path.join(binDir, `npm-${key}`, exeOf(key))
   if (!fs.existsSync(from)) {
     console.error(`missing binary for ${key}: ${from}`)
     process.exit(1)
   }
+}
+const inside = (dir, target) => {
+  const rel = path.relative(dir, target)
+  return rel === '' || (!rel.startsWith('..') && !path.isAbsolute(rel))
+}
+for (const keep of [root, process.cwd(), binDir]) {
+  if (inside(outDir, keep)) {
+    console.error(`refusing to delete ${outDir}: it contains ${keep}`)
+    process.exit(2)
+  }
+}
+
+fs.rmSync(outDir, { recursive: true, force: true })
+const pkgDir = path.join(outDir, 'safe-anything')
+fs.cpSync(path.join(root, 'npm/safe-anything'), pkgDir, { recursive: true })
+for (const key of platforms) {
+  const exe = exeOf(key)
+  const from = path.join(binDir, `npm-${key}`, exe)
   const to = path.join(pkgDir, 'binaries', key, exe)
   fs.mkdirSync(path.dirname(to), { recursive: true })
   fs.copyFileSync(from, to)

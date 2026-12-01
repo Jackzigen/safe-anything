@@ -3,11 +3,12 @@ use crate::{Family, Severity};
 
 fn js(f: &FileInfo) -> bool {
     f.ext_in(&[
-        "js", "jsx", "ts", "tsx", "mjs", "cjs", "vue", "svelte", "html", "htm", "astro",
+        "js", "jsx", "ts", "tsx", "mjs", "cjs", "mts", "cts", "vue", "svelte", "html", "htm",
+        "astro",
     ])
 }
 fn py(f: &FileInfo) -> bool {
-    f.ext == "py"
+    f.ext_in(&["py", "pyw", "pyi"])
 }
 fn go(f: &FileInfo) -> bool {
     f.ext == "go"
@@ -16,7 +17,7 @@ fn rust(f: &FileInfo) -> bool {
     f.ext == "rs"
 }
 fn jvm(f: &FileInfo) -> bool {
-    f.ext_in(&["java", "kt", "scala", "groovy"])
+    f.ext_in(&["java", "kt", "kts", "scala", "sc", "groovy"])
 }
 fn kotlin(f: &FileInfo) -> bool {
     f.ext_in(&["kt", "kts"])
@@ -25,7 +26,7 @@ fn scala(f: &FileInfo) -> bool {
     f.ext_in(&["scala", "sc"])
 }
 fn php(f: &FileInfo) -> bool {
-    f.ext_in(&["php", "phtml"])
+    f.ext_in(&["php", "phtml", "php5"])
 }
 fn rb(f: &FileInfo) -> bool {
     f.ext_in(&["rb", "erb", "haml"])
@@ -212,6 +213,8 @@ macro_rules! rule {
 
 const SQLI_MSG: &str = "A SQL query is built from variables by string formatting, so input can change the query (SQL injection).";
 const SQLI_FIX: &str = "Use parameterized queries (placeholders like ?, $1 or %s passed separately) or the ORM's query builder.";
+const SANITIZER: &str =
+    r"(?i:purify|(?:\b|_)sanitiz|(?:\b|_)sanitis)|(?-i:[a-z0-9](?:Sanitiz|Sanitis))";
 const SQLI_SAFE_JS: &str =
     r"\b(?:parseInt|parseFloat|Number|escapeIdentifier|escapeLiteral|escapeId)\s*\(|\.escape\s*\(";
 const SQLI_SAFE_GO: &str = r#"\bstrconv\.(?:Itoa|FormatInt|FormatUint)\(|\bpq\.Quote(?:Identifier|Literal)\(|\bpgx\.Identifier\b|\bstrings\.ReplaceAll\([^,]+,\s*(?:`"`|"\\"")\s*,\s*(?:`""`|"\\"\\"")\s*\)"#;
@@ -250,7 +253,7 @@ pub static RULES: &[Rule] = &[
         Medium,
         js,
         r"dangerouslySetInnerHTML\s*=",
-        Some(r"(?i)purify|sanitize"),
+        Some(SANITIZER),
         "dangerouslySetInnerHTML renders raw HTML; with user content this is XSS.",
         "Render the text as children, or sanitize the HTML (DOMPurify) right where it is set."
     ),
@@ -259,7 +262,7 @@ pub static RULES: &[Rule] = &[
         Medium,
         vue_svelte,
         r#"\bv-html\s*=|\{@html\s"#,
-        Some(r"(?i)purify|sanitize"),
+        Some(SANITIZER),
         "Raw HTML is rendered from a variable; with user content this is XSS.",
         "Use text interpolation, or sanitize the HTML before rendering it."
     ),
@@ -285,8 +288,8 @@ pub static RULES: &[Rule] = &[
         "code.eval",
         High,
         code,
-        r"(?m)(?:^|[^\w.$\n])eval\s*\(|\bnew\s+Function\s*\(",
-        Some(r#"new\s+Function\s*\(\s*(?:(?:'[^']*'|"[^"]*")\s*,?\s*)+\)"#),
+        r"(?m)(?:^|[^\w.$\n])eval\s*\(|\b(?:window|globalThis)\.eval\s*\(|\bnew\s+Function\s*\(",
+        Some(r#"^new\s+Function\s*\(\s*(?:(?:'[^']*'|"[^"]*")\s*,?\s*)+\)"#),
         "Code is evaluated from a string at run time; if any part comes from input, an attacker can run code.",
         "Remove eval. Parse data with JSON.parse / json.loads, or map allowed inputs to functions."
     ),
@@ -826,7 +829,7 @@ pub static RULES: &[Rule] = &[
         "code.sql-plaintext-password",
         Medium,
         sql,
-        r"(?i)\bIDENTIFIED\s+BY\s+'[^']+'|\bWITH\s+PASSWORD\s+'[^']+'|\bCREATE\s+(?:USER|ROLE)\b[^;]*\bPASSWORD\s+'[^']+'",
+        r"(?i)\bIDENTIFIED\s+BY\s+'([^']+)'|\bWITH\s+PASSWORD\s+'([^']+)'|\bCREATE\s+(?:USER|ROLE)\b[^;]*\bPASSWORD\s+'([^']+)'",
         None,
         "A database password is written in a SQL file.",
         "Create users with passwords passed in at deploy time, not stored in migrations."

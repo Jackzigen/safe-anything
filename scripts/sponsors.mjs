@@ -1,8 +1,9 @@
 import { execFileSync } from 'node:child_process'
 import { mkdirSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
+import { fileURLToPath } from 'node:url'
 
-const OUT = join(dirname(new URL(import.meta.url).pathname), '..', 'docs', 'assets', 'sponsors')
+const OUT = join(dirname(fileURLToPath(import.meta.url)), '..', 'docs', 'assets', 'sponsors')
 const MAINTAINER = 'erkamyaman'
 
 const COMPANIES = [{ login: 'coderabbitai', name: 'CodeRabbit', url: 'coderabbit.ai' }]

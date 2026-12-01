@@ -26,6 +26,15 @@ sh scripts/check-secrets.sh --all
 `git config core.hooksPath .githooks` runs the secret check before each commit. The fixtures hold
 fake keys on purpose and are skipped by it.
 
+## Releasing
+
+1. Rename the `Unreleased` heading in `CHANGELOG.md` to `<version> (<date>)`. The release stops
+   when the tag has no non-empty `## <version>` section (`scripts/release-notes.sh <version>`).
+2. Set the same version in `Cargo.toml`, `plugin/.claude-plugin/plugin.json` and `server.json`
+   (`version` and `packages[0].version`). The release stops when any of them differs from the tag.
+3. Tag `v<version>` and push the tag. A tag with a `-` in it (`v1.3.0-rc.1`) is published as a
+   pre-release on GitHub and under the `next` tag on npm.
+
 ## Writing
 
 Messages and fixes say what is wrong and what to do, in plain words, one sentence each. Numbers in

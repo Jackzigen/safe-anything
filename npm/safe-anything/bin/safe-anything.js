@@ -12,13 +12,19 @@ if (!fs.existsSync(bin)) {
     `safe-anything: no prebuilt binary for ${key}.\n` +
       'Install it with Cargo instead: cargo install safe-anything',
   )
-  process.exit(1)
+  process.exit(2)
 }
 
 const result = spawnSync(bin, process.argv.slice(2), { stdio: 'inherit' })
 if (result.error) {
   console.error(`safe-anything: ${result.error.message}`)
-  process.exit(1)
+  if (result.error.code === 'ENOENT') {
+    console.error(
+      'The prebuilt binary could not start (on Alpine and other musl systems it needs glibc).\n' +
+        'Install it with Cargo instead: cargo install safe-anything',
+    )
+  }
+  process.exit(2)
 }
 if (result.signal) {
   process.kill(process.pid, result.signal)

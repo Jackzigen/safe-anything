@@ -16,7 +16,8 @@ If neither is available, ask the user to install it (`cargo install safe-anythin
 
 1. Scan the repository root: `scan` with `path` set to it (CLI: `safe-anything <path> --json`).
    Add `offline: true` (`--offline`) only if the user does not want package names sent to
-   OSV.dev.
+   OSV.dev. If the scan did not finish (CLI exit code 2, MCP `isError` with an `incomplete` list),
+   tell the user why; it is not a clean result.
 2. Read the findings from the most severe down. For each one, open the file at the line and
    decide: real problem, or a false positive (trusted input, test data, a checksum that is not a
    security use). Say which, in one line each.

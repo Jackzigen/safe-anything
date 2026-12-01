@@ -42,8 +42,11 @@ fn json_output_lists_every_finding_and_fails_on_high() {
 #[test]
 fn terminal_report_shows_file_line_rule_and_fix() {
     let (_, out) = run(&[&fixture("agent"), "--offline"]);
-    assert!(out.contains(".mcp.json:5"), "{out}");
-    assert!(out.contains("agent.mcp-unpinned"), "{out}");
+    assert!(
+        out.lines().any(|l| l.split_whitespace().collect::<Vec<_>>()
+            == ["MEDIUM", ".mcp.json:5", "agent.mcp-unpinned"]),
+        "{out}"
+    );
     assert!(out.contains("Pin an exact version"), "{out}");
     let expected = std::fs::read_to_string(Path::new(&fixture("agent")).join("EXPECTED"))
         .unwrap()
@@ -57,36 +60,145 @@ fn terminal_report_shows_file_line_rule_and_fix() {
     );
 }
 
+const LEVELS: [&str; 4] = ["low", "medium", "high", "critical"];
+
+fn findings(args: &[&str]) -> Vec<serde_json::Value> {
+    let (_, out) = run(args);
+    let report: serde_json::Value = serde_json::from_str(&out).expect("valid JSON");
+    report["findings"].as_array().unwrap().clone()
+}
+
+fn count_at(findings: &[serde_json::Value], level: &str) -> usize {
+    findings.iter().filter(|f| f["severity"] == level).count()
+}
+
 #[test]
-fn fail_on_and_severity_filter() {
-    let (code, _) = run(&[&fixture("config"), "--offline", "--fail-on", "never"]);
-    assert_eq!(code, 0);
-    let (_, out) = run(&[
+fn severity_filter_keeps_exactly_the_findings_at_or_above_it() {
+    let all = findings(&[&fixture("config"), "--offline", "--json"]);
+    assert_eq!(
+        LEVELS.map(|l| count_at(&all, l)),
+        [4, 57, 15, 0],
+        "findings per level in the config fixture"
+    );
+    assert_eq!(all.len(), 76);
+    let code = findings(&[&fixture("code"), "--offline", "--json"]);
+    assert!(
+        count_at(&code, "critical") > 0,
+        "the code fixture has a critical finding"
+    );
+    for (name, all) in [("config", &all), ("code", &code)] {
+        for (rank, level) in LEVELS.iter().enumerate() {
+            let kept = findings(&[&fixture(name), "--offline", "--json", "--severity", level]);
+            let want: Vec<_> = all
+                .iter()
+                .filter(|f| LEVELS.iter().position(|l| f["severity"] == *l).unwrap() >= rank)
+                .collect();
+            assert_eq!(
+                kept.iter().collect::<Vec<_>>(),
+                want,
+                "{name} with --severity {level}"
+            );
+        }
+    }
+    let high = findings(&[
         &fixture("config"),
         "--offline",
         "--json",
         "--severity",
         "high",
     ]);
-    let report: serde_json::Value = serde_json::from_str(&out).unwrap();
-    assert!(
-        report["findings"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .all(|f| f["severity"] == "high" || f["severity"] == "critical")
+    assert_eq!(high.len(), 15);
+    assert!(high.iter().all(|f| f["severity"] == "high"));
+    let medium = findings(&[
+        &fixture("config"),
+        "--offline",
+        "--json",
+        "--severity",
+        "medium",
+    ]);
+    assert_eq!(
+        (
+            count_at(&medium, "medium"),
+            count_at(&medium, "high"),
+            medium.len()
+        ),
+        (57, 15, 72)
     );
+    let critical = findings(&[
+        &fixture("config"),
+        "--offline",
+        "--json",
+        "--severity",
+        "critical",
+    ]);
+    assert!(critical.is_empty());
+}
+
+#[test]
+fn fail_on_exits_one_from_the_threshold_up() {
+    let (code, _) = run(&[&fixture("config"), "--offline", "--fail-on", "never"]);
+    assert_eq!(code, 0);
+    // The config fixture has high, medium and low findings, and no critical one.
+    for (threshold, want) in [
+        ("never", 0),
+        ("low", 1),
+        ("medium", 1),
+        ("high", 1),
+        ("critical", 0),
+    ] {
+        let (code, _) = run(&[&fixture("config"), "--offline", "--fail-on", threshold]);
+        assert_eq!(code, want, "config with --fail-on {threshold}");
+    }
+    // One finding of each level: the threshold counts findings at that level itself.
+    let one = [
+        ("low", "nginx.conf", "autoindex on;\n"),
+        ("medium", "nginx.conf", "ssl_protocols TLSv1.1 TLSv1.2;\n"),
+        ("high", "x.js", "eval(req.query.code);\n"),
+        (
+            "critical",
+            "index.php",
+            "<?php\nsystem(\"ping \" . $_GET[\"host\"]);\n",
+        ),
+    ];
+    for (rank, (level, file, text)) in one.iter().enumerate() {
+        let dir = common::TempDir::new("fail-on");
+        std::fs::write(dir.path().join(file), text).unwrap();
+        let path = dir.path().to_str().unwrap();
+        let found = findings(&[path, "--offline", "--json"]);
+        assert_eq!(
+            (found.len(), count_at(&found, level)),
+            (1, 1),
+            "one {level} finding: {found:?}"
+        );
+        for (at, threshold) in LEVELS.iter().enumerate() {
+            let (code, _) = run(&[path, "--offline", "--fail-on", threshold]);
+            assert_eq!(
+                code,
+                i32::from(rank >= at),
+                "a {level} finding with --fail-on {threshold}"
+            );
+        }
+        let (code, _) = run(&[path, "--offline", "--fail-on", "never"]);
+        assert_eq!(code, 0, "a {level} finding with --fail-on never");
+        for (at, filter) in LEVELS.iter().enumerate() {
+            let shown = findings(&[path, "--offline", "--json", "--severity", filter]);
+            assert_eq!(
+                shown.len(),
+                usize::from(rank >= at),
+                "a {level} finding with --severity {filter}"
+            );
+        }
+    }
 }
 
 #[test]
 fn clean_folder_exits_zero_and_says_so() {
-    let dir = std::env::temp_dir().join(format!("safe-anything-clean-{}", std::process::id()));
-    std::fs::create_dir_all(&dir).unwrap();
-    std::fs::write(dir.join("main.py"), "print('hello')\n").unwrap();
-    let (code, out) = run(&[dir.to_str().unwrap(), "--offline"]);
+    let dir = common::TempDir::new("clean");
+    std::fs::write(dir.path().join("main.py"), "print('hello')\n").unwrap();
+    let (code, out) = run(&[dir.path().to_str().unwrap(), "--offline"]);
     assert_eq!(code, 0);
     assert!(out.contains("No problems found"), "{out}");
-    std::fs::remove_dir_all(&dir).unwrap();
+    assert!(out.contains("Scanned 1 file"), "{out}");
 }
 
 #[test]
@@ -112,8 +224,8 @@ fn every_rule_has_a_cwe_and_a_reference() {
 
 #[test]
 fn sarif_file_written_by_the_same_run_as_the_report() {
-    let dir = std::env::temp_dir().join(format!("safe-anything-sarif-file-{}", std::process::id()));
-    std::fs::create_dir_all(&dir).unwrap();
+    let tmp = common::TempDir::new("sarif-file");
+    let dir = tmp.path();
     let file = dir.join("out.sarif");
     let file = file.to_str().unwrap();
     let (_, sarif) = run(&[
@@ -167,7 +279,6 @@ fn sarif_file_written_by_the_same_run_as_the_report() {
         missing.to_str().unwrap(),
     ]);
     assert_eq!(code, 2);
-    std::fs::remove_dir_all(&dir).unwrap();
 }
 
 #[test]
@@ -279,7 +390,8 @@ fn sarif_rule_help_has_the_fix() {
 
 #[test]
 fn sarif_paths_are_relative_to_the_working_directory() {
-    let dir = std::env::temp_dir().join(format!("safe-anything-sarif-{}", std::process::id()));
+    let tmp = common::TempDir::new("sarif");
+    let dir = tmp.path().to_path_buf();
     std::fs::create_dir_all(dir.join("app/src")).unwrap();
     std::fs::write(dir.join("app/src/x.js"), "eval(req.query.code);\n").unwrap();
     let uri = |cwd: &Path, args: &[&str]| {
@@ -322,14 +434,12 @@ fn sarif_paths_are_relative_to_the_working_directory() {
         sarif["runs"][0]["results"][0]["locations"][0]["physicalLocation"]["artifactLocation"]["uri"],
         "app/src/x.js"
     );
-    std::fs::remove_dir_all(&dir).unwrap();
 }
 
 #[test]
 fn baseline_hides_known_findings_only() {
-    let dir = std::env::temp_dir().join(format!("safe-anything-baseline-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&dir);
-    std::fs::create_dir_all(&dir).unwrap();
+    let tmp = common::TempDir::new("baseline");
+    let dir = tmp.path().to_path_buf();
     let app = dir.join("app.js");
     let baseline = dir.join(".safe-anything-baseline.json");
     let scan = |extra: &[&str]| {
@@ -401,15 +511,12 @@ fn baseline_hides_known_findings_only() {
     assert_eq!(scan(&with_baseline).0, 2);
     std::fs::remove_file(&baseline).unwrap();
     assert_eq!(scan(&with_baseline).0, 2);
-    std::fs::remove_dir_all(&dir).unwrap();
 }
 
 #[test]
 fn baseline_file_holds_no_line_text() {
-    let file = std::env::temp_dir().join(format!(
-        "safe-anything-baseline-text-{}.json",
-        std::process::id()
-    ));
+    let tmp = common::TempDir::new("baseline-text");
+    let file = tmp.path().join("baseline.json");
     for name in ["secrets", "config", "agent", "code"] {
         let (_, out) = run(&[&fixture(name), "--offline", "--json"]);
         let report: serde_json::Value = serde_json::from_str(&out).unwrap();
@@ -441,23 +548,41 @@ fn baseline_file_holds_no_line_text() {
             assert!(!written.contains(&value), "{name}: {value}");
         }
     }
-    std::fs::remove_file(&file).unwrap();
 }
 
 #[test]
 fn mcp_server_scans_over_stdio() {
     use std::io::{BufRead, BufReader, Write};
-    let mut child = Command::new(env!("CARGO_BIN_EXE_safe-anything"))
-        .arg("mcp")
-        .stdin(std::process::Stdio::piped())
-        .stdout(std::process::Stdio::piped())
-        .spawn()
-        .unwrap();
-    let mut stdin = child.stdin.take().unwrap();
-    let mut lines = BufReader::new(child.stdout.take().unwrap()).lines();
+    struct KillOnDrop(std::process::Child);
+    impl Drop for KillOnDrop {
+        fn drop(&mut self) {
+            let _ = self.0.kill();
+        }
+    }
+    let mut child = KillOnDrop(
+        Command::new(env!("CARGO_BIN_EXE_safe-anything"))
+            .arg("mcp")
+            .stdin(std::process::Stdio::piped())
+            .stdout(std::process::Stdio::piped())
+            .spawn()
+            .unwrap(),
+    );
+    let mut stdin = child.0.stdin.take().unwrap();
+    let stdout = child.0.stdout.take().unwrap();
+    let (lines_tx, lines_rx) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        for line in BufReader::new(stdout).lines() {
+            if lines_tx.send(line).is_err() {
+                break;
+            }
+        }
+    });
     let mut ask = |msg: serde_json::Value| -> serde_json::Value {
         writeln!(stdin, "{msg}").unwrap();
-        serde_json::from_str(&lines.next().unwrap().unwrap()).unwrap()
+        let line = lines_rx
+            .recv_timeout(std::time::Duration::from_secs(30))
+            .unwrap_or_else(|e| panic!("no answer to {msg} from the server: {e}"));
+        serde_json::from_str(&line.unwrap()).unwrap()
     };
     let init = ask(
         serde_json::json!({"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {"protocolVersion": "2025-06-18", "capabilities": {}, "clientInfo": {"name": "t", "version": "0"}}}),
@@ -487,7 +612,7 @@ fn mcp_server_scans_over_stdio() {
             .any(|f| f["rule"] == "agent.mcp-unpinned")
     );
     drop(stdin);
-    child.wait().unwrap();
+    child.0.wait().unwrap();
 }
 
 #[test]
@@ -502,14 +627,40 @@ fn secrets_are_redacted_in_every_output() {
         .filter(|part| !part.contains("PRIVATE KEY") && !part.is_empty())
         .collect();
     assert_eq!(key_parts.len(), 3);
-    for args in [
-        vec![fixture("agent"), "--offline".into()],
-        vec![fixture("agent"), "--offline".into(), "--json".into()],
-        vec![fixture("secrets"), "--offline".into(), "--sarif".into()],
-        vec![fixture("secrets"), "--offline".into()],
+    let agent_rules = [
+        "secret.github-token",
+        "secret.hardcoded-password",
+        "agent.mcp-plaintext-secret",
+    ];
+    let secrets_rules = [
+        "secret.github-token",
+        "secret.hardcoded-password",
+        "secret.aws-access-key",
+        "secret.private-key",
+    ];
+    for (args, rules) in [
+        (vec![fixture("agent"), "--offline".into()], &agent_rules[..]),
+        (
+            vec![fixture("agent"), "--offline".into(), "--json".into()],
+            &agent_rules[..],
+        ),
+        (
+            vec![fixture("secrets"), "--offline".into(), "--sarif".into()],
+            &secrets_rules[..],
+        ),
+        (
+            vec![fixture("secrets"), "--offline".into()],
+            &secrets_rules[..],
+        ),
     ] {
         let args: Vec<&str> = args.iter().map(String::as_str).collect();
         let (_, out) = run(&args);
+        for rule in rules {
+            assert!(
+                out.contains(rule),
+                "{rule} missing with {args:?}, so a leak check could pass on nothing"
+            );
+        }
         assert!(!out.contains(token_tail), "token leaked with {args:?}");
         assert!(!out.contains(&password), "password leaked with {args:?}");
         assert!(!out.contains(&aws[4..]), "AWS key leaked with {args:?}");
@@ -532,9 +683,8 @@ fn public_env_secret_value_is_redacted() {
     // `secret.public-env-secret` matches the variable name; the value given to it must not be
     // printed either, in any output.
     let value = common::fake("db-password");
-    let dir = std::env::temp_dir().join(format!("safe-anything-public-env-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&dir);
-    std::fs::create_dir_all(&dir).unwrap();
+    let tmp = common::TempDir::new("public-env");
+    let dir = tmp.path();
     // Short values are joined from parts too, so the source holds no assignment that reads as a
     // real password.
     let (pin, pin2, first) = (
@@ -609,15 +759,12 @@ fn public_env_secret_value_is_redacted() {
             "{kept:?} expected in the output:\n{out}"
         );
     }
-    let _ = std::fs::remove_dir_all(&dir);
 }
 
 #[test]
 fn multiple_secrets_on_one_line_are_redacted_in_every_output() {
-    let dir =
-        std::env::temp_dir().join(format!("safe-anything-multi-secret-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&dir);
-    std::fs::create_dir_all(&dir).unwrap();
+    let tmp = common::TempDir::new("multi-secret");
+    let dir = tmp.path();
 
     let gh1 = common::fake("github");
     let gh2 = ["gh", "p_", "9876543210ZyXwVuTsRqPoNmLkJiHgFeDcBa"].concat();
@@ -683,7 +830,6 @@ fn multiple_secrets_on_one_line_are_redacted_in_every_output() {
             );
         }
     }
-    let _ = std::fs::remove_dir_all(&dir);
 }
 
 #[test]

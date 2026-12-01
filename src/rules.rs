@@ -1,5 +1,6 @@
 use std::cell::RefCell;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
+use std::path::Path;
 use std::sync::LazyLock;
 
 use regex::Regex;
@@ -16,6 +17,7 @@ pub struct FileInfo {
     pub rel: String,
     pub name: String,
     pub ext: String,
+    under_tests: bool,
 }
 
 impl FileInfo {
@@ -29,7 +31,15 @@ impl FileInfo {
             rel: rel.to_string(),
             name,
             ext,
+            under_tests: false,
         }
+    }
+
+    /// Marks the file as inside a test folder that lies above the scan root, so scanning `tests`
+    /// itself classifies its files like scanning the repository does.
+    pub fn in_tests(mut self, yes: bool) -> Self {
+        self.under_tests = yes;
+        self
     }
 
     pub fn ext_in(&self, exts: &[&str]) -> bool {
@@ -37,22 +47,13 @@ impl FileInfo {
     }
 
     pub fn is_test(&self) -> bool {
-        const DIRS: &[&str] = &[
-            "test",
-            "tests",
-            "__tests__",
-            "spec",
-            "specs",
-            "cypress",
-            "e2e",
-            "fixtures",
-            "__mocks__",
-            "testdata",
-            "mocks",
-        ];
+        if agent::is_agent_file(self) {
+            return false;
+        }
         let mut parts = self.rel.split('/');
         parts.next_back();
-        parts.any(|p| DIRS.contains(&p.to_ascii_lowercase().as_str()))
+        self.under_tests
+            || parts.any(is_test_dir)
             || [".spec.", ".test.", "_test.", "_spec.", ".cy."]
                 .iter()
                 .any(|m| self.name.contains(m))
@@ -62,6 +63,42 @@ impl FileInfo {
     pub fn under(&self, dir: &str) -> bool {
         self.rel.starts_with(dir) || self.rel.contains(&format!("/{dir}"))
     }
+}
+
+fn is_test_dir(name: &str) -> bool {
+    const DIRS: &[&str] = &[
+        "test",
+        "tests",
+        "__tests__",
+        "spec",
+        "specs",
+        "cypress",
+        "e2e",
+        "fixtures",
+        "__mocks__",
+        "testdata",
+        "mocks",
+    ];
+    DIRS.contains(&name.to_ascii_lowercase().as_str())
+}
+
+/// Whether the scan root is inside a test folder: one of its own folders, or one above it up to
+/// the repository root (the nearest folder holding `.git`). Without a repository only the name of
+/// the scan root itself counts.
+pub fn root_in_tests(base: &Path) -> bool {
+    let abs = std::fs::canonicalize(base)
+        .or_else(|_| std::env::current_dir().map(|cwd| cwd.join(base)))
+        .unwrap_or_else(|_| base.to_path_buf());
+    let mut names = Vec::new();
+    for dir in abs.ancestors() {
+        if dir.join(".git").exists() {
+            return names.iter().any(|n: &String| is_test_dir(n));
+        }
+        if let Some(name) = dir.file_name() {
+            names.push(name.to_string_lossy().into_owned());
+        }
+    }
+    names.first().is_some_and(|n| is_test_dir(n))
 }
 
 pub struct Rule {
@@ -130,6 +167,10 @@ impl<'a> Text<'a> {
 
     pub fn line_start(&self, n: usize) -> usize {
         self.starts[n - 1]
+    }
+
+    fn next_line_start(&self, n: usize) -> Option<usize> {
+        self.starts.get(n).copied()
     }
 
     pub fn line(&self, n: usize) -> &'a str {
@@ -298,6 +339,14 @@ pub fn finding(file: &FileInfo, text: &Text, line: usize, meta: Meta) -> Finding
 }
 
 const SNIPPET_LIMIT: usize = 160;
+
+fn sha256_hex(text: &str) -> String {
+    ring::digest::digest(&ring::digest::SHA256, text.as_bytes())
+        .as_ref()
+        .iter()
+        .map(|b| format!("{b:02x}"))
+        .collect()
+}
 
 fn shorten(s: &str) -> String {
     if s.chars().count() > SNIPPET_LIMIT {
@@ -649,6 +698,75 @@ fn render_redacted_line(raw: &str, raw_start: usize, lr: &LineRedactions) -> Str
     unreachable!("MAX_ROUNDS > 0")
 }
 
+/// How long a secret may be for its other copies on the line to be looked for.
+const COPY_NEEDLE_MAX: usize = 64;
+
+/// The whole line with every recorded secret masked, for the baseline fingerprint: no length limit
+/// and, unlike the snippet, no JSON-escaped copies; plain copies of a secret and of the values in
+/// `literals` are masked too, found in one pass per secret length.
+fn mask_line(raw: &str, raw_start: usize, lr: &LineRedactions) -> String {
+    let raw_end = raw_start + raw.len();
+    let mut spans: Vec<Redact> = Vec::new();
+    let mut needles: std::collections::HashSet<&str> = std::collections::HashSet::new();
+    for &(abs_start, abs_end) in &lr.spans {
+        let start = abs_start.clamp(raw_start, raw_end) - raw_start;
+        let end = abs_end.clamp(raw_start, raw_end) - raw_start;
+        if start < end {
+            spans.push(Redact {
+                start,
+                end,
+                keep_prefix: true,
+            });
+            needles.insert(&raw[start..end]);
+        }
+    }
+    needles.extend(lr.literals.iter().map(String::as_str));
+    needles.retain(|n| !n.is_empty() && n.len() <= COPY_NEEDLE_MAX);
+    let lengths: std::collections::BTreeSet<usize> = needles.iter().map(|n| n.len()).collect();
+    for (i, _) in raw.char_indices() {
+        for &len in &lengths {
+            if let Some(found) = raw.get(i..i + len)
+                && needles.contains(found)
+            {
+                spans.push(Redact {
+                    start: i,
+                    end: i + len,
+                    keep_prefix: true,
+                });
+            }
+        }
+    }
+    if let Some(tail_abs) = lr.tail_from {
+        let start = tail_abs.clamp(raw_start, raw_end) - raw_start;
+        if start < raw.len() {
+            spans.push(Redact {
+                start,
+                end: raw.len(),
+                keep_prefix: false,
+            });
+        }
+    }
+    let short_needles: Vec<&str> = needles
+        .iter()
+        .copied()
+        .filter(|n| n.chars().take(5).count() <= 4)
+        .collect();
+    merge_spans(raw.len(), &mut spans);
+    let mut out = String::with_capacity(raw.len());
+    let mut pos = 0;
+    for s in spans {
+        out.push_str(&raw[pos..s.start]);
+        if s.keep_prefix {
+            out.push_str(&mask(&raw[s.start..s.end], &short_needles));
+        } else {
+            out.push_str("****");
+        }
+        pos = s.end;
+    }
+    out.push_str(&raw[pos..]);
+    out
+}
+
 /// Absolute byte offset where the non-empty tail after a variable name starts on its line, or
 /// `None` when nothing is assigned: nothing follows, only `=` or `:` with nothing after it
 /// (`NAME=`), or only closing punctuation without any `=` or `:` (`NAME;`, `process.env.NAME)`,
@@ -676,20 +794,85 @@ fn mask(secret: &str, short_needles: &[&str]) -> String {
     format!("{keep}****")
 }
 
+/// Secret rules that read any assignment, not a provider's own key format. Under test paths
+/// only the provider-specific ones count.
+const GENERIC_SECRETS: &[&str] = &[
+    "secret.hardcoded-password",
+    "secret.url-credentials",
+    "secret.env-file",
+    "secret.env-example-value",
+    "secret.public-env-secret",
+];
+
+/// Rules outside the Secret family whose last capture group is a secret value, masked in
+/// snippets the way a Secret rule's value is.
+const VALUE_REDACTED: &[&str] = &[
+    "config.docker-secret-env",
+    "code.sql-plaintext-password",
+    "mobile.insecure-storage",
+];
+
+fn kept_in_tests(rule: &Rule) -> bool {
+    rule.family == Family::Secret
+        && (rule.severity == Severity::Critical || !GENERIC_SECRETS.contains(&rule.id))
+}
+
+/// How far past a match a Code rule's `unless` may look for its safe form.
+const UNLESS_TAIL: usize = 2048;
+
+/// Rules whose `unless` is anchored at the match and reads the rest of the line.
+const LINE_TAIL: &[&str] = &["code.xss-inner-html", "code.eval"];
+
+/// What a rule's `unless` is matched against: the matched text, so a safe value elsewhere on the
+/// line cannot hide it. A Code rule's pattern stops before its safe form (`sanitize(...)` after
+/// `dangerouslySetInnerHTML=`), so those read on to the end of the statement. An Agent rule's
+/// `unless` recognises a guard sentence, so it reads the line around the match.
+fn unless_scope<'a>(
+    c: &Compiled,
+    text: &Text<'a>,
+    line: usize,
+    at: usize,
+    m_end: usize,
+) -> &'a str {
+    let line_start = text.line_start(line);
+    let line_end = line_start + text.line(line).len();
+    let end = m_end.max(line_end);
+    let (from, to) = match c.rule.family {
+        Family::Code if LINE_TAIL.contains(&c.rule.id) => (at, end),
+        Family::Code => {
+            let limit = ceil_char_boundary(text.src, end.min(m_end + UNLESS_TAIL));
+            let from = m_end.min(limit);
+            let to = text.src[from..limit]
+                .find(';')
+                .map_or(limit, |i| from + i + 1);
+            (at, to)
+        }
+        Family::Agent => (
+            ceil_char_boundary(text.src, at.saturating_sub(UNLESS_TAIL).max(line_start)),
+            ceil_char_boundary(text.src, end.min(m_end + UNLESS_TAIL)),
+        ),
+        _ => (at, m_end),
+    };
+    &text.src[from..to.max(m_end)]
+}
+
 pub fn check(file: &FileInfo, src: &str, include_tests: bool) -> Vec<Finding> {
     let text = Text::new(src);
     let test_file = !include_tests && file.is_test();
     let mut out = Vec::new();
-    let mut seen = std::collections::HashSet::new();
+    let mut seen: HashSet<(&str, usize)> = HashSet::new();
+    let mut skip: HashMap<usize, Option<usize>> = HashMap::new();
     let mut redactions: HashMap<usize, LineRedactions> = HashMap::new();
+    let mut html_comments: Option<Vec<(usize, usize)>> = None;
     for c in RULES.iter() {
         if !(c.rule.files)(file) {
             continue;
         }
-        if test_file && !(c.rule.family == Family::Secret && c.rule.severity == Severity::Critical)
-        {
+        if test_file && !kept_in_tests(c.rule) {
             continue;
         }
+        let name_only = secrets::NAME_ONLY.contains(&c.rule.id);
+        let redacts = c.rule.family == Family::Secret || VALUE_REDACTED.contains(&c.rule.id);
         let mut pos = 0;
         while pos <= src.len() {
             let Some(caps) = c.re.captures_at(src, pos) else {
@@ -709,40 +892,57 @@ pub fn check(file: &FileInfo, src: &str, include_tests: bool) -> Vec<Finding> {
                 src.len() + 1
             };
             pos = next_after_match;
-            // A name-only rule matches a variable name; what follows it on the line holds the
-            // value. It is read at most once per line, so a long line with many names is not read
-            // again for each of them.
-            let name_only = secrets::NAME_ONLY.contains(&c.rule.id);
-            let secret_match = if c.rule.family != Family::Secret || name_only {
-                None
+            let lead = m.as_str().len() - m.as_str().trim_start().len();
+            let at = if lead < m.len() {
+                m.start() + lead
             } else {
-                Some(caps.iter().skip(1).flatten().last().unwrap_or(m))
+                m.start()
             };
-            let secret = secret_match.map(|sm| sm.as_str().lines().next().unwrap_or(""));
-            let line = text.line_of(m.start());
-            if c.rule.family == Family::Code
-                && (is_comment(text.line(line)) || is_prose(text.line(line)))
-            {
+            let line = text.line_of(at);
+            // A line that already has this rule's finding has nothing more to give, unless the
+            // rule records secrets to mask: every match on the line must be seen for those.
+            if !redacts && seen.contains(&(c.rule.id, line)) {
+                match text.next_line_start(line) {
+                    Some(next) => pos = pos.max(next),
+                    None => break,
+                }
                 continue;
             }
-            if let Some(unless) = &c.unless {
-                let haystack = if c.rule.id == "code.xss-inner-html" {
-                    text.line(line)
-                        .get(m.start() - text.line_start(line)..)
-                        .unwrap_or("")
-                } else {
-                    text.line(line)
-                };
-                if unless.is_match(haystack) {
+            if matches!(c.rule.family, Family::Code | Family::Mobile) {
+                let until = *skip
+                    .entry(line)
+                    .or_insert_with(|| code_skip_until(file, text.line(line)));
+                if until.is_some_and(|end| at - text.line_start(line) < end) {
                     continue;
                 }
             }
+            if c.rule.family == Family::Mobile
+                && html_comments
+                    .get_or_insert_with(|| html_comment_ranges(src))
+                    .iter()
+                    .any(|&(from, to)| from <= at && at < to)
+            {
+                continue;
+            }
+            // A name-only rule matches a variable name; what follows it on the line holds the
+            // value. It is read at most once per line, so a long line with many names is not read
+            // again for each of them.
+            let secret_match = if name_only {
+                None
+            } else if c.rule.family == Family::Secret {
+                Some(caps.iter().skip(1).flatten().last().unwrap_or(m))
+            } else if redacts {
+                caps.iter().skip(1).flatten().last()
+            } else {
+                None
+            };
+            let secret = secret_match.map(|sm| sm.as_str().lines().next().unwrap_or(""));
             if !secrets::plausible(c.rule.id, secret, &src[m.end()..]) {
                 pos = next_after_start;
                 continue;
             }
-            // Record secret spans before suppression so an ignore marker silences the finding
-            // without letting another finding on the same line print the secret in full.
+            // Record secret spans before `unless` and suppression, so a skipped or silenced
+            // match cannot leave its secret in the snippet of another finding on the same line.
             if let (Some(sm), Some(first_line)) = (secret_match, secret)
                 && !first_line.is_empty()
             {
@@ -767,10 +967,15 @@ pub fn check(file: &FileInfo, src: &str, include_tests: bool) -> Vec<Finding> {
                     entry.tail_from = after_name_offset(src, m.end());
                 }
             }
+            if let Some(unless) = &c.unless
+                && unless.is_match(unless_scope(c, &text, line, at, m.end()))
+            {
+                continue;
+            }
             if text.suppressed(line, c.rule.id) {
                 continue;
             }
-            if seen.insert((c.rule.id.to_string(), line)) {
+            if seen.insert((c.rule.id, line)) {
                 out.push(finding(
                     file,
                     &text,
@@ -786,6 +991,10 @@ pub fn check(file: &FileInfo, src: &str, include_tests: bool) -> Vec<Finding> {
             }
         }
     }
+    let mut seen: HashSet<(String, usize)> = seen
+        .into_iter()
+        .map(|(rule, line)| (rule.to_string(), line))
+        .collect();
     let mut hcl = config::HclWalk::default();
     out.retain(|f| config::keep(file, &text, f, &mut hcl));
     if !test_file {
@@ -835,6 +1044,25 @@ pub fn check(file: &FileInfo, src: &str, include_tests: bool) -> Vec<Finding> {
             }
         }
     }
+    let mut fingerprints: HashMap<(usize, bool), String> = HashMap::new();
+    for f in &mut out {
+        let strip_comment = secrets::ENV_VALUE_RULES.contains(&f.rule.as_str());
+        let print = fingerprints
+            .entry((f.line, strip_comment))
+            .or_insert_with(|| {
+                let (raw_start, raw) = text.trimmed_line_range(f.line);
+                let raw = if strip_comment {
+                    secrets::strip_env_comment(raw)
+                } else {
+                    raw
+                };
+                match redactions.get(&f.line) {
+                    Some(lr) if !lr.is_empty() => sha256_hex(&mask_line(raw, raw_start, lr)),
+                    _ => sha256_hex(raw),
+                }
+            });
+        f.fingerprint.clone_from(print);
+    }
     if !redactions.is_empty() {
         let mut rendered: HashMap<(usize, bool), String> = HashMap::new();
         for f in &mut out {
@@ -858,21 +1086,180 @@ pub fn check(file: &FileInfo, src: &str, include_tests: bool) -> Vec<Finding> {
     out
 }
 
-fn is_comment(line: &str) -> bool {
+/// Where the code starts on a line a Code rule must not read: `None` when it starts at the
+/// first character, a byte offset when a comment or prose runs up to there, `usize::MAX` when it
+/// fills the line. Markers that are comments in the file's own language count (`#` in Python,
+/// Ruby, PHP, shell and SQL, `--` in SQL, `//` and `/*` in C-like languages); code after a closed
+/// block comment (`/* x */ eval(y)`) is read.
+fn code_skip_until(file: &FileInfo, line: &str) -> Option<usize> {
+    if is_prose(file, line) {
+        return Some(usize::MAX);
+    }
     let t = line.trim_start();
-    ["//", "#", "/*", "* ", "--", "<!--"]
-        .iter()
-        .any(|p| t.starts_with(p))
-        || t == "*"
+    let lead = line.len() - t.len();
+    let ext = file.ext.as_str();
+    let hash = matches!(
+        ext,
+        "py" | "pyw" | "pyi" | "rb" | "php" | "phtml" | "php5" | "sql" | "sh"
+    );
+    let scripting = matches!(ext, "py" | "pyw" | "pyi" | "rb" | "erb" | "haml");
+    let closed = |opener: usize, closer: &str| {
+        Some(
+            t[opener..]
+                .find(closer)
+                .map_or(usize::MAX, |i| lead + opener + i + closer.len()),
+        )
+    };
+    if (t.starts_with("//") && !scripting && ext != "sql")
+        || (t.starts_with('#') && hash)
+        || (t.starts_with("--") && ext == "sql")
+    {
+        Some(usize::MAX)
+    } else if t.starts_with("/*") && !scripting {
+        closed(2, "*/")
+    } else if (t.starts_with("* ") || t == "*") && !scripting && ext != "sql" {
+        closed(1, "*/")
+    } else if t.starts_with("<!--") {
+        closed(4, "-->")
+    } else {
+        None
+    }
 }
 
-fn is_prose(line: &str) -> bool {
-    line.contains("**") || line.contains('⚠') || line.contains("\\b")
+/// The byte ranges of `<!-- ... -->` comments, an unclosed one running to the end of the file.
+fn html_comment_ranges(src: &str) -> Vec<(usize, usize)> {
+    let mut ranges = Vec::new();
+    let mut pos = 0;
+    while let Some(i) = src[pos..].find("<!--") {
+        let from = pos + i;
+        let to = src[from + 4..]
+            .find("-->")
+            .map_or(src.len(), |j| from + 4 + j + 3);
+        ranges.push((from, to));
+        pos = to;
+    }
+    ranges
+}
+
+/// Text that reads as Markdown: any `**`, warning sign or `\b` in a Markdown or text file, and in
+/// other files only a closed bold phrase (`"**Note**: ..."`), so `**kwargs` and `a ** 2` stay code.
+fn is_prose(file: &FileInfo, line: &str) -> bool {
+    static BOLD: LazyLock<Regex> =
+        LazyLock::new(|| Regex::new(r#"(?:^|[\s("'])\*\*[A-Za-z][^*,()=]*\*\*"#).unwrap());
+    if file.ext_in(&["md", "mdx", "markdown", "txt", "rst", "adoc"]) {
+        line.contains("**") || line.contains('⚠') || line.contains("\\b")
+    } else {
+        BOLD.is_match(line)
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn temp_tree(dirs: &[&str]) -> std::path::PathBuf {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        static COUNTER: AtomicUsize = AtomicUsize::new(0);
+        let nanos = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .subsec_nanos();
+        let root = std::env::temp_dir().join(format!(
+            "safe-anything-rules-{}-{}-{nanos}",
+            std::process::id(),
+            COUNTER.fetch_add(1, Ordering::Relaxed)
+        ));
+        for d in dirs {
+            std::fs::create_dir_all(root.join(d)).unwrap();
+        }
+        root
+    }
+
+    #[test]
+    fn root_in_tests_looks_up_to_the_repository_root() {
+        let root = temp_tree(&[".git", "tests/fixtures/x", "src/deep"]);
+        assert!(!root_in_tests(&root));
+        assert!(!root_in_tests(&root.join("src")));
+        assert!(!root_in_tests(&root.join("src/deep")));
+        assert!(root_in_tests(&root.join("tests")));
+        assert!(root_in_tests(&root.join("tests/fixtures")));
+        assert!(root_in_tests(&root.join("tests/fixtures/x")));
+        std::fs::remove_dir_all(&root).unwrap();
+    }
+
+    #[test]
+    fn root_in_tests_without_a_repository_reads_only_the_root_name() {
+        let base = temp_tree(&["plain/tests/inner", "tests"]);
+        assert!(!root_in_tests(&base.join("plain")));
+        assert!(!root_in_tests(&base.join("plain/tests/inner")));
+        assert!(root_in_tests(&base.join("plain/tests")));
+        assert!(root_in_tests(&base.join("tests")));
+        std::fs::remove_dir_all(&base).unwrap();
+    }
+
+    #[test]
+    fn a_file_under_a_test_root_is_a_test_file() {
+        let plain = FileInfo::new("cli.rs");
+        let under = FileInfo::new("cli.rs").in_tests(true);
+        assert!(!plain.is_test());
+        assert!(under.is_test());
+        assert!(!FileInfo::new("SKILL.md").in_tests(true).is_test());
+    }
+
+    #[test]
+    fn agent_files_are_never_test_files() {
+        for rel in [
+            "skills/spec/SKILL.md",
+            "commands/test/CLAUDE.md",
+            "tests/fixtures/.claude/commands/run.md",
+            "e2e/.cursor/rules/a.md",
+        ] {
+            assert!(!FileInfo::new(rel).is_test(), "{rel}");
+        }
+        assert!(FileInfo::new("tests/notes.md").is_test());
+    }
+
+    #[test]
+    fn first_non_blank_offset_picks_the_line() {
+        let src = "a = 1\n\n\n  DEBUG = True\n";
+        let found = check(&FileInfo::new("settings.py"), src, false);
+        assert_eq!(found.len(), 1);
+        assert_eq!(
+            (found[0].line, found[0].snippet.as_str()),
+            (4, "DEBUG = True")
+        );
+    }
+
+    #[test]
+    fn a_long_line_reads_each_rule_once() {
+        let src = "eval(x);".repeat(50_000);
+        let start = std::time::Instant::now();
+        let found = check(&FileInfo::new("bundle.js"), &src, false);
+        assert_eq!(found.len(), 1);
+        assert!(start.elapsed() < std::time::Duration::from_secs(10));
+    }
+
+    #[test]
+    fn code_after_a_closed_block_comment_is_read() {
+        let js = FileInfo::new("a.js");
+        let py = FileInfo::new("a.py");
+        assert_eq!(code_skip_until(&js, "/* x */ eval(y)"), Some(7));
+        assert_eq!(code_skip_until(&js, "/* eval(y)"), Some(usize::MAX));
+        assert_eq!(code_skip_until(&js, " * eval(y) */ z"), Some(13));
+        assert_eq!(code_skip_until(&js, "#x = 1"), None);
+        assert_eq!(code_skip_until(&js, "--i; eval(x)"), None);
+        assert_eq!(code_skip_until(&py, "# eval(y)"), Some(usize::MAX));
+        assert_eq!(code_skip_until(&py, "// not a comment"), None);
+        assert_eq!(
+            code_skip_until(&FileInfo::new("a.sql"), "-- x"),
+            Some(usize::MAX)
+        );
+        assert_eq!(code_skip_until(&js, "f(**kw); a ** 2"), None);
+        assert_eq!(
+            code_skip_until(&py, "H = \"**Note**: shell=True\""),
+            Some(usize::MAX)
+        );
+    }
 
     #[test]
     fn ignore_marker_with_rule_ids() {
@@ -1509,5 +1896,47 @@ mod tests {
         let out = render_redacted_line(&line, 0, &lr);
         assert_eq!(out, format!("{prefix}Su…"));
         assert!(!out.contains(&secret[4..]));
+    }
+
+    #[test]
+    fn html_comment_ranges_close_at_the_arrow_or_run_to_the_end() {
+        let src = "a <!-- b --> c <!-- d\n e --> f <!-- g";
+        let ranges = html_comment_ranges(src);
+        assert_eq!(ranges.len(), 3);
+        assert_eq!(&src[ranges[0].0..ranges[0].1], "<!-- b -->");
+        assert_eq!(&src[ranges[1].0..ranges[1].1], "<!-- d\n e -->");
+        assert_eq!(ranges[2].1, src.len());
+    }
+
+    #[test]
+    fn the_fingerprint_covers_the_whole_line_and_masks_secrets() {
+        let file = FileInfo::new("a.js");
+        let long = |tail: &str| format!("eval(x); // {}{tail}\n", "x".repeat(200));
+        let a = check(&file, &long("one"), false);
+        let b = check(&file, &long("two"), false);
+        assert_eq!(a[0].snippet, b[0].snippet);
+        assert_ne!(a[0].fingerprint, b[0].fingerprint);
+        assert_eq!(a[0].fingerprint.len(), 64);
+
+        let py = FileInfo::new("a.py");
+        let first = check(&py, "password = \"correct-horse-9\"\n", false);
+        let second = check(&py, "password = \"correct-donkey-7\"\n", false);
+        let third = check(&py, "password = \"wrong-horse-9\"\n", false);
+        assert_eq!(first[0].fingerprint, second[0].fingerprint);
+        assert_ne!(first[0].fingerprint, third[0].fingerprint);
+        let copy = |value: &str| {
+            check(
+                &py,
+                &format!("password = \"{value}\"  # was {value}\n"),
+                false,
+            )[0]
+            .fingerprint
+            .clone()
+        };
+        assert_eq!(copy("correct-horse-9"), copy("correct-donkey-7"));
+        assert_ne!(
+            first[0].fingerprint,
+            sha256_hex("password = \"correct-horse-9\"")
+        );
     }
 }

@@ -2,6 +2,182 @@
 
 ## Unreleased
 
+- Audit: every file of the repository (169 files, every line) was read by nine reviewers, each
+  following Tobi Lütke's method: find all the implicit state machines in the code, then make a TLA+
+  model of them. A finding only counted once it was proved by a failing test or by a counterexample
+  from the model checker, and was fixed after that. The models were checked with everystate by
+  @mattzcarey. What changes for you:
+  - Exit code: a scan that did not finish no longer says "No problems found." and exits 0. When the
+    dependency check failed (OSV.dev unreachable, blocked or timed out), when a lockfile was too
+    large or binary to read, or when a file or folder could not be read, the report says the scan
+    did not finish and why, and the exit code is 2. `--fail-on never` keeps 0, `--offline` is
+    unchanged. `--write-baseline` refuses to write (exit 2, no file) after such a scan. Unreadable
+    files and folders are named in the report (count and first five, `unreadable` in `--json`).
+  - Ignore files: only `.gitignore` files inside the scanned folder hide files now (plus
+    `.safe-anything-ignore`, which can only add). `.ignore`, `.git/info/exclude`, `.gitignore` files
+    above the scanned folder and the global gitignore no longer hide findings, and
+    `.safe-anything-ignore` can no longer bring back a path `.gitignore` lists with `!`. Scan from
+    the repository root to use its `.gitignore`.
+  - Ignore files: files that git tracks but `.gitignore` also lists (a committed `.env` that was
+    added to `.gitignore` later) are scanned when the folder is a git repository and git is
+    installed.
+  - `safe-anything mcp` is a real subcommand: `safe-anything mcp --help` shows help instead of
+    starting the server. Scan a folder named `mcp` as `./mcp`.
+  - Files starting with a UTF-8 byte order mark are scanned from their first line, and UTF-16 files
+    with a byte order mark (PowerShell `>` output) are decoded and scanned instead of skipped as
+    binary.
+  - Baseline: the hash of a finding now covers the whole line, with any secret on it masked, not the
+    first 160 characters, so an edit past column 160 brings the finding back. A baseline written by
+    an earlier release still hides its findings; write a new one to get the whole-line hash. A
+    secret rotated to a new value with the same first characters on an otherwise identical line
+    stays hidden, because the secret is masked in the hash on purpose.
+  - Findings with the same file and line come out in a fixed order, so JSON and SARIF do not change
+    between identical runs.
+  - SARIF: `artifactLocation.uri` is percent-encoded per path segment (spaces, `%`, `#`, `?`,
+    non-ASCII), so GitHub code scanning finds files with such names.
+  - `--write-baseline` and `--sarif-file` write to a temporary file and rename it, so an interrupted
+    run no longer leaves a half-written file.
+  - `safe-anything --list-rules | head` and other output into a closed pipe exit quietly instead of
+    panicking.
+  - MCP: `scan` returns `isError: true` and an `incomplete` list when the dependency check failed or
+    files could not be read, and a misspelled `severity` is an error instead of falling back to low.
+    A byte that is not UTF-8 gets a parse error (-32700) instead of ending the session, and a JSON
+    array, number or other non-object gets -32600, as does a request with an id and no method.
+  - Code: findings from rules that begin with whitespace (`DEBUG = True` in settings.py,
+    `pull_request_target`, `privileged: true`, `autoindex on`) are reported on their own line, not
+    on a blank line above, so the snippet, the `safe-anything:ignore` marker and the baseline apply
+    to the right line.
+  - Code: rules no longer skip a whole line because it holds `**kwargs`, `a ** 2`, `\b` in a regex
+    or a warning sign, and no longer skip code that follows a closed block comment (`/* x */
+    eval(y)`) or a `#private` JS field. Comment markers follow the file type (`#` in Python, Ruby,
+    PHP, shell and SQL, `--` only in SQL).
+  - Code: a safe call on the same line no longer hides an unsafe one. The `unless` checks
+    (`parseInt`, `usedforsecurity=False`, `Loader=SafeLoader`, placeholder passwords, `localhost`
+    URLs, provider permissions) apply to the matched text, and `unsanitized...` no longer counts as
+    a sanitizer.
+  - Code: very long single-line files (minified bundles, one-line JSON) are scanned in linear time
+    instead of minutes.
+  - Code: `.mts`, `.cts`, `.pyw`, `.pyi`, `.php5`, `.kts` and `.sc` files get the code rules, and
+    `window.eval(` and `globalThis.eval(` are reported by `code.eval`.
+  - Code: agent instruction files (`SKILL.md`, `CLAUDE.md`, `.claude/commands/...`) inside folders
+    named `test`, `spec` or `fixtures` are checked, and scanning a test folder directly
+    (`safe-anything tests`) treats its files as test files, like scanning the repository does.
+  - Secrets: provider keys of every kind (Slack, Google, Telegram, webhooks) are reported again
+    under `tests`, `spec` and `fixtures` folders, not only the critical ones.
+  - Secrets: a secret skipped as a placeholder or example is masked in the snippet of any other
+    finding on the same line, so it cannot appear in clear in the report.
+    `config.docker-secret-env`, `code.sql-plaintext-password` and `mobile.insecure-storage` mask the
+    value they report too (`ENV DB_PASSWORD=Sup3****`), in the terminal, `--json`, SARIF and MCP.
+  - Secrets: the GitLab token rule masks the whole token, including the longer routable `glpat-...`
+    form, instead of printing its tail, and a private key stored in JSON is masked to the end, also
+    when its lines are separated by `\r\n` or blank lines.
+  - Secrets: a private key is found when it is indented (YAML), commented out (`#`, `//`, ` * `),
+    PGP armored, encrypted (`Proc-Type`), saved with CRLF line breaks or `\r\n` escapes in JSON, or
+    followed by spaces after the header.
+  - Secrets: env files report real values that contain `? : ~ , ; ( )`, quoted values with spaces or
+    escaped quotes, and passwords of 8 to 15 characters in secret-named variables such as
+    `DB_PASSWORD` and `JWT_SECRET`; placeholders, URLs, numbers and lowercase words stay quiet.
+    Plain `*_KEY` and `*_TOKEN` names with a public prefix (`NEXT_PUBLIC_SUPABASE_ANON_KEY`) are
+    still not reported, on purpose. A `.env` that starts with a byte order mark no longer hides its
+    first line.
+  - Secrets: env files report `NEXT_PUBLIC_`/`VITE_` variables that hold a secret, password or API
+    token value, and `prod.env`, `*.env` and `.envrc` files are checked like `.env`.
+  - Secrets: passwords written as `password := "..."` (Go), `dbPassword`/`jwtSecret` (camelCase),
+    `b'...'` or template strings, and unquoted `password: ...` / `DB_PASSWORD=...` in YAML,
+    .properties, ini, shell and Compose files are reported.
+  - Agent files: an MCP config or Claude settings file with a UTF-8 BOM or trailing commas (Zed
+    `settings.json`, `opencode.jsonc`, VS Code `mcp.json`) is read instead of skipped. A config that
+    still cannot be read (broken, truncated, or nested more than 128 levels) gets a new low
+    `agent.unparseable-config` finding (CWE-755) instead of "No problems found".
+  - Agent files: `[mcp_servers.*]` in `.codex/config.toml` is checked for unpinned packages,
+    plaintext secrets in `env` and `http_headers`, and `http://` or `ws://` URLs. The older Zed
+    `"command": { "path", "args", "env" }` form is checked like the current one.
+  - Agent files: `agent.hidden-unicode` also reports word joiner, invisible operators, variation
+    selectors, Arabic letter mark, soft hyphen, Hangul filler, line and paragraph separators, and a
+    byte order mark in the middle of a file.
+  - Agent files: `agent.prompt-injection` also reports "ignore all of the previous instructions",
+    "ignore your previous instructions", "forget everything above" and "do not reveal this to the
+    user", and a word like "not" or "attack" elsewhere on the line no longer hides it.
+  - Agent files: `agent.remote-script` also reports `bash <(curl ...)`, `source <(curl ...)`, `eval
+    "$(curl ...)"`, `| /bin/sh`, `| dash`, `| env bash`, `iwr ... | iex` and a `curl ... \` line
+    continued into `| sh`.
+  - Agent files: `agent.mcp-unpinned` sees through `cmd /c npx`, `bash -c`, `env X=1 npx` and a
+    one-string `"command": "npx -y pkg"`, counts `uvx pkg@latest` and `--from git+...@main` as
+    unpinned, and no longer reports the value of `npx --registry` or `docker compose run`.
+    `agent.mcp-insecure-url` ignores leading spaces in the URL and checks `http://` and `ws://`
+    addresses passed in `args`.
+  - Agent files: `agent.mcp-plaintext-secret` no longer reports credential-named keys that hold a
+    file path or a URL (`GOOGLE_APPLICATION_CREDENTIALS`, `SSH_AUTH_SOCK`, `TOKEN_URL`), and reports
+    a URL with a password in it (`DB_URL=postgres://user:pw@host/db`) whatever the key is called.
+    `agent.unrestricted-shell` reports the line of the `"Bash"` entry even when the same text is in
+    a comment above it.
+  - Mobile: commented-out settings are no longer reported (`// webView.addJavascriptInterface(...)`,
+    `/* ... */`, `<!-- android:debuggable="true" -->`, also over several lines in XML).
+  - Mobile: the checks find `prefs.edit().putString("auth_token", ...)`, Kotlin
+    `allowFileAccessFromFileURLs = true`, single-quoted manifest attributes, `<true></true>` in
+    Info.plist, NSAllowsArbitraryLoadsInWebContent and NSExceptionAllowsInsecureHTTPLoads, and
+    cleartext settings in any XML file; manifests under `src/debug/` are no longer flagged for
+    debuggable or cleartext.
+  - Config: `config.gha-script-injection` no longer drops a `${{ github.event... }}` that sits on a
+    `key: value`-shaped line inside a `run:` or `script:` block (a github-script object, a YAML
+    heredoc).
+  - Config: `config.gha-pull-request-target` also reports `on: pull_request_target` and the list
+    form, and no longer fires on commented-out lines; `config.gha-write-all` and
+    `config.gha-unpinned-action` also skip comments and text that is not a key, and
+    `gha-unpinned-action` reads quoted `uses: "x/y@main"` and no longer matches `@main-v2`.
+  - Config: `config.docker-unpinned-image` follows build stages in order and reads `FROM
+    --platform=... AS name`, so `FROM name` of an earlier stage is no longer reported and `FROM
+    node` before a later `AS node` is. `config.docker-root-user` reports `USER root:root` and `USER
+    0:0` and judges the last USER of the final stage, so `USER root` followed by `USER app` is no
+    longer reported.
+  - Config: `Dockerfile-prod`, `Dockerfile_dev` and `Containerfile.*` files are checked;
+    `config.docker-secret-env` finds `ENV A=1 API_KEY=abc`, and no longer reports a bare `ARG
+    NPM_TOKEN` or `ARG GH_TOKEN=${GH_TOKEN}`.
+  - Config: `config.remote-script` sees `curl ... \` followed by `| sh`, `| \` followed by `sh`, and
+    a comment line between the pipe and the shell. A Dockerfile or workflow with thousands of
+    findings no longer slows down quadratically.
+  - Config: `config.tf-open-ingress` finds `0.0.0.0/0` anywhere in a `cidr_blocks` list and skips
+    comments, heredocs and egress blocks; `config.tf-public-bucket` skips comments and heredocs;
+    `config.weak-tls-version` no longer reports commented-out `ssl_protocols` / `SSLProtocol` lines.
+  - Config: `config.privileged-container` and `config.k8s-host-access` also read `- privileged:
+    true`, `{privileged: true}`, `True` and `"true"`, and report the key's own line.
+  - Dependencies: when OSV.dev cannot give the details of an advisory (rate limit, server error,
+    timeout), the request is retried and, if it still fails, the dependency check reports "failed"
+    instead of showing the advisory as a Medium finding with "No fixed version is published yet". An
+    OSV answer with fewer or more results than packages asked about is an error instead of "No
+    problems found" or a crash, and paged answers are followed to the end.
+  - Dependencies: severity is also read from CVSS v3 vectors, so RUSTSEC, PYSEC and Go advisories
+    without a GitHub severity no longer all show as Medium.
+  - Dependencies: pnpm lockfiles from pnpm 6 and 7 (`/lodash/4.17.20:`), nested packages in npm
+    lockfile v1, npm and yarn aliases (`alias@npm:real@1`, `patch:` entries) and a lockfile that
+    starts with a UTF-8 byte order mark are read and checked under the right name.
+  - Dependencies: poetry, pdm, uv, Cargo and pubspec packages that come from a local path, directory
+    or git source are no longer sent to OSV.dev as registry packages.
+  - Dependencies: `requirements.txt` pins written `foo == 1.0.0` or ending in a backslash are read;
+    `foo==1.*` is skipped; `go.mod` `require(` blocks, a pnpm `# comment` line in `packages:` and
+    composer lines with a package listed in both `packages` and `packages-dev` are read correctly.
+  - Dependencies: the suggested fixed version orders pre-releases before releases (`2.0.0-rc.1` <
+    `2.0.0`), matches PyPI names the way PEP 503 does (`typing_extensions` = `typing-extensions`),
+    never suggests a downgrade, and says when another advisory on the same package has no fix.
+  - Release: the tag check also compares `plugin.json` and `server.json` with the tag, an empty or
+    missing CHANGELOG section stops the release, and tags with a `-` suffix are published as
+    pre-releases (`npm --tag next`).
+  - GitHub Action: the downloaded archive is checked against `SHA256SUMS` before it is used,
+    `offline` accepts `true`, `1` and `yes` in any case and rejects other values, and a scan that
+    did not finish fails the job with exit code 2.
+  - npm: the `safe-anything` wrapper exits 2 (not 1, the findings code) when the binary is missing
+    or cannot start, and suggests `cargo install safe-anything`.
+  - Secrets hook: `scripts/check-secrets.sh` checks files with spaces or non-ASCII characters in the
+    name, no longer skips a key on a line that also holds a placeholder path, finds single-backslash
+    Windows home paths, no longer flags words such as `risk-assessment-...`, and exits 2 when git
+    fails.
+  - Docs: the README and docs say "ten languages", the right self-scan file count, the dependency
+    fixture size and the timing for 1,195 files, that a skipped folder such as `build/` is scanned
+    when you pass it as the path, and now describe the exit codes, ignore files, env file checks,
+    baseline and masking as they behave. A test fails when docs/rules.md, the rule count in the
+    README and social card, or a relative link or anchor in the docs drifts from the binary. Tests
+    use unique, self-removing temp folders, and `--severity` and `--fail-on` are checked at every
+    level.
 - Code: Rust files are now checked. `code.command-injection` reports `Command::new("sh")` (also
   `bash` and `cmd`) with `-c` or `/C` on the line, `code.sql-injection` reports `query`,
   `query_as`, `query_scalar`, `execute` and `prepare` called with a `format!` SQL string, and

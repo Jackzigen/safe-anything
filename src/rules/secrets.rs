@@ -81,8 +81,30 @@ fn any_text(_: &FileInfo) -> bool {
     true
 }
 
+fn is_env_like(name: &str) -> bool {
+    is_env(name)
+        || name.starts_with(".envrc")
+        || name.ends_with(".env")
+        || (is_env_template(name) && name.rsplit_once(".env.").is_some())
+}
+
 fn not_env(f: &FileInfo) -> bool {
-    !is_env(&f.name)
+    !is_env_like(&f.name)
+}
+
+fn config_text(f: &FileInfo) -> bool {
+    !is_env_like(&f.name)
+        && f.ext_in(&[
+            "yml",
+            "yaml",
+            "properties",
+            "ini",
+            "cfg",
+            "conf",
+            "sh",
+            "bash",
+            "zsh",
+        ])
 }
 
 fn is_env_template(name: &str) -> bool {
@@ -92,33 +114,98 @@ fn is_env_template(name: &str) -> bool {
 }
 
 fn env_file(f: &FileInfo) -> bool {
-    is_env(&f.name) && !is_env_template(&f.name)
+    is_env_like(&f.name) && !is_env_template(&f.name)
 }
 
 fn env_example(f: &FileInfo) -> bool {
-    is_env(&f.name) && is_env_template(&f.name)
+    is_env_like(&f.name) && is_env_template(&f.name)
+}
+
+macro_rules! env_name_strong {
+    () => {
+        r"(?:[A-Za-z0-9_]*(?i:secret(?:_?key)?|token|password|passwd|(?:api|private|access)_?key)[0-9]*|(?:[A-Za-z0-9_]*_)?(?i:pass|pwd)[0-9]*)"
+    };
+}
+
+macro_rules! env_name_weak {
+    () => {
+        r"(?:[A-Za-z0-9_]*(?i:secret|token|password|passwd|api_?key|private_?key|access_?key|auth|credential)[A-Za-z0-9_]*|(?:[A-Za-z0-9_]*_)?(?i:pass|pwd)(?:_[A-Za-z0-9_]*)?)"
+    };
+}
+
+macro_rules! env_name_public {
+    () => {
+        r"(?:NEXT_PUBLIC|VITE|REACT_APP|EXPO_PUBLIC|NUXT_PUBLIC|GATSBY|VUE_APP|PUBLIC)_(?:[A-Za-z0-9_]*(?i:secret|password|passwd|private_?key|(?:api|access|auth|admin|bearer|refresh|session)_?token)[A-Za-z0-9_]*|(?:[A-Za-z0-9_]*_)?(?i:pass|pwd)(?:_[A-Za-z0-9_]*)?)"
+    };
+}
+
+macro_rules! env_values {
+    ($min:literal) => {
+        concat!(
+            r#""([A-Za-z0-9+/_.=!@#$%^&*~?:,;()\-]{"#,
+            $min,
+            r#",})"[ \t]*(?:#[^\r\n]*)?"#,
+            r#"|'([A-Za-z0-9+/_.=!@#$%^&*~?:,;()\-]{"#,
+            $min,
+            r#",})'[ \t]*(?:#[^\r\n]*)?"#,
+            r#"|([A-Za-z0-9+/_.=!@$%^&*~?:,;()\-][A-Za-z0-9+/_.=!@#$%^&*~?:,;()\-]{"#,
+            $min,
+            r#",})(?:[ \t]+#[^\r\n]*)?[ \t]*"#,
+        )
+    };
 }
 
 const ENV_SECRET_LINE: &str = concat!(
-    r"(?m)^[ \t]*(?:export[ \t]+)?",
-    r"(?:[A-Za-z0-9_]*(?i:secret|token|password|passwd|api_?key|private_?key|access_?key|auth|credential)[A-Za-z0-9_]*|(?:[A-Za-z0-9_]*_)?(?i:pass|pwd)(?:_[A-Za-z0-9_]*)?)",
+    r"(?m)^\x{feff}?[ \t]*(?:export[ \t]+)?(?:",
+    env_name_strong!(),
     r"[ \t]*=[ \t]*(?:",
-    r#""([A-Za-z0-9+/_.=!@#$%^&*\-]{16,})"[ \t]*(?:#[^\r\n]*)?"#,
-    r#"|'([A-Za-z0-9+/_.=!@#$%^&*\-]{16,})'[ \t]*(?:#[^\r\n]*)?"#,
-    r#"|([A-Za-z0-9+/_.=!@$%^&*\-][A-Za-z0-9+/_.=!@#$%^&*\-]{15,})(?:[ \t]+#[^\r\n]*)?[ \t]*"#,
+    r#""((?:[^"\\\r\n]|\\.){8,})"[ \t]*(?:#[^\r\n]*)?"#,
+    r#"|'([^'\r\n]{8,})'[ \t]*(?:#[^\r\n]*)?"#,
+    r#"|([A-Za-z0-9+/_.=!@$%^&*~?:,;()\-][A-Za-z0-9+/_.=!@#$%^&*~?:,;()\-]{7,})(?:[ \t]+#[^\r\n]*)?[ \t]*"#,
+    r")|",
+    env_name_weak!(),
+    r"[ \t]*=[ \t]*(?:",
+    env_values!("16"),
+    r"))\r?$",
+);
+
+const PUBLIC_ENV_LINE: &str = concat!(
+    r"(?m)^\x{feff}?[ \t]*(?:export[ \t]+)?",
+    env_name_public!(),
+    r"[ \t]*=[ \t]*(?:",
+    env_values!("12"),
     r")\r?$",
 );
 
+macro_rules! env_placeholder_assignment {
+    () => {
+        concat!(
+            r"^\x{feff}?[ \t]*(?:export[ \t]+)?[A-Za-z0-9_]+[ \t]*=[ \t]*(?:",
+            r#"(?i:["']?(?:[^ \t"']*(?:your|example|change|replace|placeholder|dummy|xxxx|\.\.\.|<)|sk_test_|pk_test_|(?-i:[a-z]+[-_][a-z]+[-_][a-z]+)))"#,
+            r#"|(?i:["'][^"']*(?:your|example|change|replace|placeholder|dummy|xxxx|\.\.\.|<))"#,
+            r#"|(?i:["']?[a-z][a-z0-9+.\-]*://[^@\s"']*["']?(?:[ \t]+#.*)?[ \t]*\r?$)"#,
+            r#"|["']?(?:[a-z_.\-]{1,15}|[0-9]{1,15})["']?(?:[ \t]+#.*)?[ \t]*\r?$"#,
+            r#"|"\*+"[ \t]*(?:#.*)?$"#,
+            r#"|'\*+'[ \t]*(?:#.*)?$"#,
+            r#"|\*+(?:[ \t]+#.*)?[ \t]*$"#,
+            r#"|["']?\$"#,
+            r")",
+        )
+    };
+}
+
 const ENV_PLACEHOLDER: &str = concat!(
-    r"^[ \t]*(?:export[ \t]+)?(?:NEXT_PUBLIC|VITE|REACT_APP|EXPO_PUBLIC|NUXT_PUBLIC|GATSBY|VUE_APP|PUBLIC)_",
-    r#"|^[ \t]*(?:export[ \t]+)?(?:[A-Za-z0-9_]*_(?i:file|path|dir)|(?i:pwd))[ \t]*=[ \t]*["']?(?:/|\.\.?/|~/)"#,
-    r"|^[ \t]*(?:export[ \t]+)?[A-Za-z0-9_]+[ \t]*=[ \t]*(?:",
-    r#"(?i:["']?(?:[^ \t"']*(?:your|example|change|replace|placeholder|dummy|xxxx|\.\.\.|<)|sk_test_|pk_test_|(?-i:[a-z]+[-_][a-z]+[-_][a-z]+)))"#,
-    r#"|"\*+"[ \t]*(?:#.*)?$"#,
-    r#"|'\*+'[ \t]*(?:#.*)?$"#,
-    r#"|\*+(?:[ \t]+#.*)?[ \t]*$"#,
-    r#"|["']?\$"#,
-    r")",
+    r"^\x{feff}?[ \t]*(?:export[ \t]+)?(?:NEXT_PUBLIC|VITE|REACT_APP|EXPO_PUBLIC|NUXT_PUBLIC|GATSBY|VUE_APP|PUBLIC)_",
+    r#"|^\x{feff}?[ \t]*(?:export[ \t]+)?(?:[A-Za-z0-9_]*_(?i:file|path|dir)|(?i:pwd))[ \t]*=[ \t]*["']?(?:/|\.\.?/|~/)"#,
+    "|",
+    env_placeholder_assignment!(),
+);
+
+const PUBLIC_ENV_PLACEHOLDER: &str = concat!(
+    r#"^\x{feff}?[ \t]*(?:export[ \t]+)?(?:[A-Za-z0-9_]*_(?i:file|path|dir)|(?i:pwd))[ \t]*=[ \t]*["']?(?:/|\.\.?/|~/)"#,
+    "|",
+    env_placeholder_assignment!(),
+    r#"|=[ \t]*["']?pk[._]"#,
 );
 
 /// Drop a trailing `# ...` comment from an env assignment so it stays out of
@@ -238,6 +325,21 @@ macro_rules! secret {
     };
 }
 
+macro_rules! password_key {
+    () => {
+        r"(?:(?:[A-Za-z0-9_.\-]*[_.\-])?(?i:password|passwd|pwd|secret|api_?key|access_?token|auth_?token|client_?secret)|[A-Za-z0-9_.\-]*(?-i:Password|Passwd|Secret|ApiKey|APIKey|AccessToken|AuthToken|ClientSecret))"
+    };
+}
+
+macro_rules! password_head {
+    () => {
+        concat!(
+            r"(?:(?i:\b(?:[a-z0-9]+_)*(?:password|passwd|pwd|secret|api_?key|access_?token|auth_?token|client_?secret))|(?-i:\b[a-z][A-Za-z0-9]*(?:Password|Passwd|Pwd|Secret|ApiKey|APIKey|AccessToken|AuthToken|ClientSecret)))\b",
+            r#"["']?\s*(?:(?::=|=>|[:=])\s*[bBrRuU]{0,2}["']|(?::=|=)\s*`)"#,
+        )
+    };
+}
+
 pub static RULES: &[Rule] = &[
     secret!(
         "secret.aws-access-key",
@@ -264,7 +366,7 @@ pub static RULES: &[Rule] = &[
     secret!(
         "secret.gitlab-token",
         Critical,
-        r"\b(?:gl(?:pat|dt)-[0-9a-zA-Z_\-]{20}|glptt-[0-9a-f]{40}\b)",
+        r"\b(?:gl(?:pat|dt)-[0-9a-zA-Z_\-]{20,}(?:\.[0-9a-z]{2}\.[0-9a-z]{9})?|glptt-[0-9a-f]{40}\b)",
         "A GitLab token is written in the file."
     ),
     secret!(
@@ -495,23 +597,50 @@ pub static RULES: &[Rule] = &[
         r"(?:\\[nrt]|\b)(AGE-SECRET-KEY-(?:PQ-)?1[QPZRY9X8GF2TVDW0S3JN54KHCE6MUA7L]{58})\b",
         "An age private key is written in the file."
     ),
-    secret!(
-        "secret.private-key",
-        Critical,
-        // A PEM file has real line breaks. A JSON string (a Google
-        // service-account key) has `\n` escapes instead; there the whole body
-        // is on the line, so all of it is captured for redaction.
-        r"-----BEGIN (?:(?:RSA|EC|DSA|OPENSSH|PGP|ENCRYPTED) )?PRIVATE KEY(?: BLOCK)?-----(?:\r?\n([A-Za-z0-9+/=]{20,})|\\n([A-Za-z0-9+/=]{20,}(?:\\n[A-Za-z0-9+/=]+)*))",
-        "A private key is stored in the repository."
-    ),
+    Rule {
+        id: "secret.private-key",
+        family: Family::Secret,
+        severity: Severity::Critical,
+        files: any_text,
+        // A PEM file has real line breaks, maybe behind a prefix (`  `, `# `, `// `, ` * `) and
+        // after header lines (`Proc-Type:`, PGP armor, a blank line). A JSON string (a Google
+        // service-account key) has `\n` or `\r\n` escapes instead; there the whole body is on the
+        // line, so all of it is captured for redaction.
+        pattern: concat!(
+            r"-----BEGIN (?:(?:RSA|EC|DSA|OPENSSH|PGP|ENCRYPTED) )?PRIVATE KEY(?: BLOCK)?-----[ \t]*(?:",
+            r"(?:\r?\n[ \t#*/>;]*(?:[A-Za-z][A-Za-z-]*:[^\r\n]*)?){1,8}?([A-Za-z0-9+/=]{20,})",
+            r#"|(?:(?:\\r)?\\n(?:[A-Za-z][A-Za-z-]*:[^\\"\r\n]*)?){1,8}?"#,
+            r"((?:[A-Za-z0-9+/=]|\\/){20,}(?:(?:\\[rn])+(?:[A-Za-z0-9+/=]|\\/)+)*))",
+        ),
+        unless: None,
+        message: "A private key is stored in the repository.",
+        fix: ROTATE,
+    },
     Rule {
         id: "secret.hardcoded-password",
         family: Family::Secret,
         severity: Severity::High,
         files: not_env,
-        pattern: r#"(?i)\b(?:[a-z0-9]+_)*(password|passwd|pwd|secret|api_?key|access_?token|auth_?token|client_?secret)\b["']?\s*[:=]\s*["']([^"'\s]{8,})["']"#,
+        pattern: concat!(password_head!(), r#"([^"'`\s\\][^"'`\s]{7,})["'`]"#),
+        unless: Some(concat!(
+            password_head!(),
+            r#"(?i:(?:[^"'`]*(?:\.\.\.|…)|(\$|changeme|password|secret|example|x{3,}|your[-_]|<|\$\{|\{\{|%\(|dummy|test|placeholder|redacted|\*{3,}|none|null)))"#,
+        )),
+        message: "A password or secret is written in the code.",
+        fix: ROTATE,
+    },
+    Rule {
+        id: "secret.hardcoded-password",
+        family: Family::Secret,
+        severity: Severity::High,
+        files: config_text,
+        pattern: concat!(
+            r#"(?mi)^[ \t]*(?:-[ \t]+)?(?:export[ \t]+)?"#,
+            password_key!(),
+            r#"[ \t]*[:=][ \t]*([^\s"'`$<{\[%!*&|>~/#][^\s]{7,})[ \t]*(?:#.*)?\r?$"#,
+        ),
         unless: Some(
-            r#"(?i)\b(?:[a-z0-9]+_)*(password|passwd|pwd|secret|api_?key|access_?token|auth_?token|client_?secret)\b["']?\s*[:=]\s*["'](?:[^"']*(?:\.\.\.|…)|(\$|changeme|password|secret|example|x{3,}|your[-_]|<|\$\{|\{\{|%\(|dummy|test|placeholder|redacted|\*{3,}|none|null))"#,
+            r#"(?i)^[^:=]*[:=][ \t]*(?:[^\s#]*(?:\.\.\.|…|changeme|change_me|example|x{4,}|your[-_]|dummy|placeholder|redacted|\*{3,}|<|\{\{)|(?-i:[a-z_.\-]+)[ \t]*(?:#.*)?\r?$|(?:true|false|none|null|nil|undefined)\b|(?:password|secret|test)\w*[ \t]*(?:#.*)?\r?$)"#,
         ),
         message: "A password or secret is written in the code.",
         fix: ROTATE,
@@ -539,6 +668,16 @@ pub static RULES: &[Rule] = &[
         fix: "Revoke the value, remove the file from git (keep a .env.example without values) and add .env to .gitignore.",
     },
     Rule {
+        id: "secret.env-file",
+        family: Family::Secret,
+        severity: Severity::High,
+        files: env_file,
+        pattern: PUBLIC_ENV_LINE,
+        unless: Some(PUBLIC_ENV_PLACEHOLDER),
+        message: "A .env file in the repository holds a secret value.",
+        fix: "Revoke the value, remove the file from git (keep a .env.example without values) and add .env to .gitignore.",
+    },
+    Rule {
         id: "secret.env-example-value",
         family: Family::Secret,
         severity: Severity::High,
@@ -549,11 +688,21 @@ pub static RULES: &[Rule] = &[
         fix: "Revoke the value, replace it with an empty value or a placeholder like your-key-here, and keep real values only in the ignored .env.",
     },
     Rule {
+        id: "secret.env-example-value",
+        family: Family::Secret,
+        severity: Severity::High,
+        files: env_example,
+        pattern: PUBLIC_ENV_LINE,
+        unless: Some(PUBLIC_ENV_PLACEHOLDER),
+        message: "An example env file holds what looks like a real secret value; example files are meant to be committed and shared.",
+        fix: "Revoke the value, replace it with an empty value or a placeholder like your-key-here, and keep real values only in the ignored .env.",
+    },
+    Rule {
         id: "secret.public-env-secret",
         family: Family::Secret,
         severity: Severity::High,
         files: any_text,
-        pattern: r"\b(?:NEXT_PUBLIC|VITE|REACT_APP|EXPO_PUBLIC|NUXT_PUBLIC|GATSBY|VUE_APP|PUBLIC)_[A-Z0-9_]*(?:SECRET|PRIVATE|PASSWORD|SERVICE_ROLE|OPENAI|ANTHROPIC)[A-Z0-9_]*\b",
+        pattern: r"\b(?:NEXT_PUBLIC|VITE|REACT_APP|EXPO_PUBLIC|NUXT_PUBLIC|GATSBY|VUE_APP|PUBLIC)_[A-Z0-9_]*(?:SECRET|PRIVATE|PASSWORD|PASSWD|SERVICE_ROLE|OPENAI|ANTHROPIC)[A-Z0-9_]*\b",
         unless: None,
         message: "A secret is given a public env prefix, so the build ships it inside the client bundle where anyone can read it.",
         fix: "Drop the public prefix and use the value only in server code (an API route or server action); the browser should call your server instead.",
@@ -564,6 +713,25 @@ pub static RULES: &[Rule] = &[
 mod tests {
     use super::plausible_aws_secret;
     use crate::rules::{FileInfo, check};
+
+    #[test]
+    fn env_like_names() {
+        for (name, want) in [
+            (".env", true),
+            (".env.local", true),
+            (".env.example", true),
+            (".envrc", true),
+            (".envrc.example", true),
+            ("prod.env", true),
+            ("prod.env.example", true),
+            ("settings.env.py", false),
+            ("environment.py", false),
+            ("env", false),
+            ("prod.env.local", false),
+        ] {
+            assert_eq!(super::is_env_like(name), want, "{name}");
+        }
+    }
 
     #[test]
     fn env_secret_line_does_not_cross_newlines() {

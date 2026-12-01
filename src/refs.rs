@@ -193,6 +193,9 @@ pub fn of(id: &str) -> Refs {
             "A02:2021 Cryptographic Failures",
             "Transport_Layer_Security_Cheat_Sheet"
         ),
+        "agent.unparseable-config" => {
+            r!("CWE-755", "A05:2021 Security Misconfiguration", url "https://owasp.org/Top10/A05_2021-Security_Misconfiguration/")
+        }
         "mobile.android-debuggable" => {
             r!("CWE-489", "MASVS-RESILIENCE", url "https://mas.owasp.org/MASVS/11-MASVS-RESILIENCE/")
         }

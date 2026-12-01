@@ -1,4 +1,5 @@
 tests/fixtures/** linguist-vendored
+tests/fixtures/** -text
 scripts/** linguist-vendored
 npm/** linguist-vendored
 docs/** linguist-documentation

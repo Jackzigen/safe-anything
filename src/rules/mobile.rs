@@ -1,11 +1,20 @@
 use super::{FileInfo, Rule};
 use crate::{Family, Severity};
 
+fn debug_source_set(f: &FileInfo) -> bool {
+    let rel = f.rel.to_ascii_lowercase();
+    let mut dirs: Vec<&str> = rel.split('/').collect();
+    dirs.pop();
+    dirs.windows(2).any(|w| w == ["src", "debug"])
+}
 fn manifest(f: &FileInfo) -> bool {
     f.name == "androidmanifest.xml"
 }
+fn release_manifest(f: &FileInfo) -> bool {
+    manifest(f) && !debug_source_set(f)
+}
 fn net_config(f: &FileInfo) -> bool {
-    f.ext == "xml" && (f.name.contains("network_security") || f.name == "androidmanifest.xml")
+    f.ext == "xml" && !debug_source_set(f)
 }
 fn android_code(f: &FileInfo) -> bool {
     f.ext_in(&["java", "kt"])
@@ -36,8 +45,8 @@ pub static RULES: &[Rule] = &[
     rule!(
         "mobile.android-debuggable",
         High,
-        manifest,
-        r#"android:debuggable\s*=\s*"true""#,
+        release_manifest,
+        r#"android:debuggable\s*=\s*["']true["']"#,
         None,
         "The app is debuggable; anyone with the APK can attach a debugger and read its memory.",
         "Remove android:debuggable; the build system sets it for debug builds only."
@@ -46,7 +55,7 @@ pub static RULES: &[Rule] = &[
         "mobile.android-allow-backup",
         Low,
         manifest,
-        r#"android:allowBackup\s*=\s*"true""#,
+        r#"android:allowBackup\s*=\s*["']true["']"#,
         None,
         "App data can be copied off the device with adb backup.",
         "Set android:allowBackup=\"false\" or exclude sensitive files with backup rules."
@@ -55,7 +64,7 @@ pub static RULES: &[Rule] = &[
         "mobile.android-cleartext",
         Medium,
         net_config,
-        r#"android:usesCleartextTraffic\s*=\s*"true"|cleartextTrafficPermitted\s*=\s*"true""#,
+        r#"android:usesCleartextTraffic\s*=\s*["']true["']|cleartextTrafficPermitted\s*=\s*["']true["']"#,
         None,
         "Plain HTTP traffic is allowed, so data can be read or changed on the network.",
         "Use HTTPS everywhere; allow cleartext only for specific debug domains."
@@ -64,7 +73,7 @@ pub static RULES: &[Rule] = &[
         "mobile.android-exported-provider",
         High,
         manifest,
-        r#"<provider\b[^>]*android:exported\s*=\s*"true"[^>]*>"#,
+        r#"<provider\b[^>]*android:exported\s*=\s*["']true["'][^>]*>"#,
         Some(r"android:(?:read|write)?[Pp]ermission"),
         "A content provider is exported with no permission, so any app on the device can read its data.",
         "Set android:exported=\"false\", or protect it with android:permission."
@@ -82,7 +91,7 @@ pub static RULES: &[Rule] = &[
         "mobile.webview-file-access",
         High,
         android_code,
-        r"setAllow(?:Universal|File)AccessFromFileURLs\s*\(\s*true",
+        r"setAllow(?:Universal|File)AccessFromFileURLs\s*\(\s*true|\ballow(?:Universal|File)AccessFromFileURLs\s*=\s*true\b",
         None,
         "A WebView lets file:// pages read other files and origins.",
         "Leave these settings false (the default)."
@@ -100,7 +109,7 @@ pub static RULES: &[Rule] = &[
         "mobile.ios-ats-disabled",
         High,
         plist,
-        r"<key>NSAllowsArbitraryLoads</key>\s*<true\s*/>",
+        r"<key>(?:NSAllowsArbitraryLoads(?:InWebContent|ForMedia)?|NSExceptionAllowsInsecureHTTPLoads)</key>\s*(?:<true\s*/>|<true>\s*</true>)",
         None,
         "App Transport Security is off, so the app may load anything over plain HTTP.",
         "Remove NSAllowsArbitraryLoads and add narrow exceptions per domain if needed."
@@ -109,9 +118,29 @@ pub static RULES: &[Rule] = &[
         "mobile.insecure-storage",
         Medium,
         app_code,
-        r#"UserDefaults[^\n]*\.set\([^\n]*forKey:\s*"[^"]*(?i:token|password|secret|jwt|session|pin)|(?i:prefs|preferences)\.set(?:String)?\(\s*['"][^'"]*(?i:token|password|secret|jwt|pin)|(?:AsyncStorage|localStorage|sessionStorage)\.setItem\(\s*['"][^'"]*(?i:token|password|secret|jwt|session)"#,
+        r#"UserDefaults[^\n]*\.set\((?:"([^"\n]{2,})")?[^\n]*forKey:\s*"[^"]*(?i:token|password|secret|jwt|session|pin)|(?i:prefs|preferences)\.set(?:String)?\(\s*['"][^'"]*(?i:token|password|secret|jwt|pin)(?:[^'"\n]*['"]\s*,\s*['"]([^'"\n]{2,})['"])?|(?:\.edit\(\)|\.edit\s*\{|\beditor\b)[^\n]*\bputString\(\s*"[^"]*(?i:token|password|secret|jwt)(?:[^"\n]*"\s*,\s*"([^"\n]{2,})")?|(?:AsyncStorage|localStorage|sessionStorage)\.setItem\(\s*['"][^'"]*(?i:token|password|secret|jwt|session)(?:[^'"\n]*['"]\s*,\s*['"]([^'"\n]{2,})['"])?"#,
         None,
         "A token or password is saved in plain storage that other code, backups or XSS can read.",
         "Use the Keychain (iOS), EncryptedSharedPreferences/Keystore (Android), flutter_secure_storage, or an httpOnly cookie on the web."
     ),
 ];
+
+#[cfg(test)]
+mod tests {
+    use super::{FileInfo, debug_source_set};
+
+    #[test]
+    fn debug_source_set_is_a_src_debug_directory() {
+        for (rel, want) in [
+            ("app/src/debug/AndroidManifest.xml", true),
+            ("src/debug/res/xml/network_security_config.xml", true),
+            ("App/Src/Debug/AndroidManifest.xml", true),
+            ("app/src/main/AndroidManifest.xml", false),
+            ("app/src/debugger/AndroidManifest.xml", false),
+            ("debug/src/AndroidManifest.xml", false),
+            ("src/debug", false),
+        ] {
+            assert_eq!(debug_source_set(&FileInfo::new(rel)), want, "{rel}");
+        }
+    }
+}

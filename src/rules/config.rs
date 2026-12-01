@@ -1,3 +1,4 @@
+use std::collections::HashSet;
 use std::sync::LazyLock;
 
 use regex::Regex;
@@ -11,6 +12,16 @@ fn dockerfile(f: &FileInfo) -> bool {
         || f.name.starts_with("dockerfile.")
         || f.name.ends_with(".dockerfile")
         || f.name == "containerfile"
+        || f.name.starts_with("containerfile.")
+        || (f.ext.is_empty()
+            && [
+                "dockerfile-",
+                "dockerfile_",
+                "containerfile-",
+                "containerfile_",
+            ]
+            .iter()
+            .any(|p| f.name.starts_with(p)))
 }
 fn shell(f: &FileInfo) -> bool {
     f.ext_in(&["sh", "bash", "zsh", "ps1"])
@@ -53,16 +64,17 @@ fn block_scalar_indent(line: &str) -> Option<(usize, Option<usize>)> {
     valid.then_some((indent, explicit))
 }
 
-fn in_workflow_block_scalar(text: &Text, line_no: usize) -> bool {
+/// For each line (1-based, index 0 unused), whether it is script text inside a `run:` or
+/// `script:` block scalar.
+fn block_scalar_lines(text: &Text) -> Vec<bool> {
+    let total = text.line_of(text.src.len());
+    let mut mask = vec![false; total + 1];
     let mut block: Option<(usize, Option<usize>)> = None;
-    for n in 1..=line_no {
+    for (n, inside) in mask.iter_mut().enumerate().skip(1) {
         let line = text.line(n);
         let indent = line.len() - line.trim_start().len();
         if let Some((header_indent, content_indent)) = block {
             if line.trim().is_empty() {
-                if n == line_no {
-                    return false;
-                }
                 continue;
             }
             if indent <= header_indent {
@@ -72,9 +84,7 @@ fn in_workflow_block_scalar(text: &Text, line_no: usize) -> bool {
                     block = Some((header_indent, Some(indent)));
                     indent
                 });
-                if n == line_no {
-                    return indent >= content_indent;
-                }
+                *inside = indent >= content_indent;
                 continue;
             }
         }
@@ -82,7 +92,7 @@ fn in_workflow_block_scalar(text: &Text, line_no: usize) -> bool {
             block = Some((header_indent, explicit_content_indent));
         }
     }
-    false
+    mask
 }
 
 fn shell_or_workflow(f: &FileInfo) -> bool {
@@ -118,7 +128,7 @@ pub static RULES: &[Rule] = &[
         "config.remote-script",
         Medium,
         shell_or_workflow,
-        r#"\b(?i:curl|wget|iwr|irm|invoke-webrequest|invoke-restmethod)\b[^|\n]*?(?:https?://|\$\{?\w)[^|\n]*\|\s*(?:sudo\s+(?:(?:-[AbBEeHiKklnPSsVv]*[ugCDhprtTU]|--(?:user|group|chdir|host|prompt|role|type|other-user|close-from|command-timeout))\s+(?:"[^"\n]*"|'[^'\n]*'|[\w.$/~][\w.${}/~-]*)\s+|-[AbBEeHiKklnPSsVv]*[ugCDhprtTU](?:"[^"\n]*"|'[^'\n]*'|[^\s;|&`<>()"']+)\s+|-[AbBEeHiKklnPSsVv]+\s+|--[\w-]+=\S*\s+|--(?:preserve-env|login|shell|non-interactive|background|stdin|set-home|preserve-groups|askpass|bell|reset-timestamp|remove-timestamp)\s+)*(?:--\s+)?)?(?:[\w.$~]*/)*(?:env\s+)?(?:sh|bash|zsh|python3?|(?i:iex|invoke-expression))\b|\b(?:ba|z|da|k)?sh\s+(?:[-+]o\s+[\w-]+\s+|-[A-Za-z]+\s+)*?-[A-Za-z]*c[A-Za-z]*\s+\\?["']?(?:\$\(|`)\s*(?:curl|wget)\b(?:[^()`\n]|\([^()`\n]*\))*?(?:https?://|\$\{?\w)|(?:(?m:^)|[ \t;&|])(?:\.|source|sh|bash|zsh)\s+<\(\s*(?:curl|wget|iwr|irm|invoke-webrequest|invoke-restmethod)\b[^)\n]*(?:https?://|\$\{?\w)|(?i:\b(?:iex|invoke-expression)\s*\(\s*\(*\s*(?:irm|iwr|invoke-restmethod|invoke-webrequest)\b[^)\n]*(?:https?://|\$\{?\w))|(?i:\b(?:iex|invoke-expression)\s*\(\s*\(*[^\n]{0,120}?downloadstring\s*\()"#,
+        r#"\b(?i:curl|wget|iwr|irm|invoke-webrequest|invoke-restmethod)\b(?:[^|\n]|\\\r?\n)*?(?:https?://|\$\{?\w)(?:[^|\n]|\\\r?\n)*\|(?:\s|\\\r?\n|#[^\n]*)*(?:sudo\s+(?:(?:-[AbBEeHiKklnPSsVv]*[ugCDhprtTU]|--(?:user|group|chdir|host|prompt|role|type|other-user|close-from|command-timeout))\s+(?:"[^"\n]*"|'[^'\n]*'|[\w.$/~][\w.${}/~-]*)\s+|-[AbBEeHiKklnPSsVv]*[ugCDhprtTU](?:"[^"\n]*"|'[^'\n]*'|[^\s;|&`<>()"']+)\s+|-[AbBEeHiKklnPSsVv]+\s+|--[\w-]+=\S*\s+|--(?:preserve-env|login|shell|non-interactive|background|stdin|set-home|preserve-groups|askpass|bell|reset-timestamp|remove-timestamp)\s+)*(?:--\s+)?)?(?:[\w.$~]*/)*(?:env\s+)?(?:sh|bash|zsh|python3?|(?i:iex|invoke-expression))\b|\b(?:ba|z|da|k)?sh\s+(?:[-+]o\s+[\w-]+\s+|-[A-Za-z]+\s+)*?-[A-Za-z]*c[A-Za-z]*\s+\\?["']?(?:\$\(|`)\s*(?:curl|wget)\b(?:[^()`\n]|\([^()`\n]*\))*?(?:https?://|\$\{?\w)|(?:(?m:^)|[ \t;&|])(?:\.|source|sh|bash|zsh)\s+<\(\s*(?:curl|wget|iwr|irm|invoke-webrequest|invoke-restmethod)\b[^)\n]*(?:https?://|\$\{?\w)|(?i:\b(?:iex|invoke-expression)\s*\(\s*\(*\s*(?:irm|iwr|invoke-restmethod|invoke-webrequest)\b[^)\n]*(?:https?://|\$\{?\w))|(?i:\b(?:iex|invoke-expression)\s*\(\s*\(*[^\n]{0,120}?downloadstring\s*\()"#,
         None,
         "A script is downloaded and piped straight into a shell, with no pinning or checksum.",
         "Download to a file, verify a pinned checksum or signature, then run it; or use a package manager."
@@ -136,7 +146,7 @@ pub static RULES: &[Rule] = &[
         "config.docker-secret-env",
         High,
         dockerfile,
-        r"(?mi)^(?:ENV|ARG)\s+\w*(?:PASSWORD|SECRET|TOKEN|API_?KEY|PRIVATE_KEY)\w*\s*[= ]\s*\S+",
+        r#"(?mi)^(?:ENV|ARG)[ \t]+(?:\w+=(?:"[^"\n]*"|'[^'\n]*'|[^\s"'])*(?:[ \t]+|[ \t]*\\\r?\n[ \t]*))*\w*(?:PASSWORD|SECRET|TOKEN|API_?KEY|PRIVATE_KEY)\w*(?:=((?:"[^$"\n][^"\n]*"?|'[^$'\n][^'\n]*'?|[^\s$"'](?:"[^"\n]*"|'[^'\n]*'|[^\s"'])*))|[ \t]+((?:[^\s$"']|["'][^$"'])[^\n]*))"#,
         None,
         "A secret is baked into the image; anyone who pulls it can read it from the layers.",
         "Pass secrets at run time, or use BuildKit secrets (RUN --mount=type=secret)."
@@ -154,7 +164,7 @@ pub static RULES: &[Rule] = &[
         "config.docker-root-user",
         Medium,
         dockerfile,
-        r"(?mi)^USER\s+(?:root|0)\s*$",
+        r"(?mi)^USER[ \t]+(?:root|0)(?::\S*)?[ \t]*\r?$",
         None,
         "The container runs as root, so a break-out starts with full privileges.",
         "Create an unprivileged user and switch to it with USER."
@@ -163,7 +173,7 @@ pub static RULES: &[Rule] = &[
         "config.gha-pull-request-target",
         Medium,
         workflow,
-        r"(?m)^\s*pull_request_target\s*:|on:\s*\[[^\]\n]*pull_request_target",
+        r#"(?m)^[ \t]*(?:-[ \t]+)?(?:["']?on["']?[ \t]*:[ \t]*(?:[\[{][^\n#]*\bpull_request_target\b|["']?pull_request_target["']?[ \t]*(?:#|\r?$))|["']?pull_request_target["']?[ \t]*(?::|,|\]|#|\r?$))"#,
         None,
         "pull_request_target runs with repository secrets on code from forks; checking out the PR head here is a known takeover path.",
         "Use pull_request, or never check out or run the PR's code in this workflow."
@@ -172,7 +182,7 @@ pub static RULES: &[Rule] = &[
         "config.gha-write-all",
         Medium,
         workflow,
-        r"permissions\s*:\s*write-all",
+        r#"(?m)^[ \t]*(?:-[ \t]+)?["']?permissions["']?[ \t]*:[ \t]*["']?write-all\b"#,
         None,
         "The workflow token can write to everything in the repository.",
         "Set permissions: contents: read, and grant writes per job only where needed."
@@ -181,7 +191,7 @@ pub static RULES: &[Rule] = &[
         "config.gha-unpinned-action",
         Medium,
         workflow,
-        r"uses:\s*[\w.\-]+/[\w./\-]+@(?:main|master|dev|develop|HEAD|latest)\b",
+        r#"(?m)^[ \t]*(?:-[ \t]+)?["']?uses["']?[ \t]*:[ \t]*["']?[\w.\-]+/[\w./\-]+@(?:main|master|dev|develop|HEAD|latest)(?:["'\s]|$)"#,
         None,
         "A third-party action runs from a moving branch, so any push to it runs in your CI with your secrets.",
         "Pin the action to a full commit SHA."
@@ -199,7 +209,7 @@ pub static RULES: &[Rule] = &[
         "config.privileged-container",
         High,
         yaml,
-        r"(?m)^\s*(?:privileged|allowPrivilegeEscalation)\s*:\s*true\b",
+        r#"(?m)(?:^[ \t]*(?:-[ \t]+)?|[{,][ \t]*)["']?(?:privileged|allowPrivilegeEscalation)["']?[ \t]*:[ \t]*(?:(?i:true)\b|"(?i:true)"|'(?i:true)')"#,
         None,
         "A container runs privileged (or may gain privileges), which gives it near-root access to the host.",
         "Remove privileged and set allowPrivilegeEscalation: false; add only the capabilities you need."
@@ -208,7 +218,7 @@ pub static RULES: &[Rule] = &[
         "config.k8s-host-access",
         High,
         yaml,
-        r"(?m)^\s*host(?:Network|PID|IPC)\s*:\s*true\b",
+        r#"(?m)(?:^[ \t]*(?:-[ \t]+)?|[{,][ \t]*)["']?host(?:Network|PID|IPC)["']?[ \t]*:[ \t]*(?:(?i:true)\b|"(?i:true)"|'(?i:true)')"#,
         None,
         "The pod shares the host's network, process or IPC namespace.",
         "Remove hostNetwork/hostPID/hostIPC unless the workload truly needs it."
@@ -217,7 +227,7 @@ pub static RULES: &[Rule] = &[
         "config.tf-open-ingress",
         Medium,
         terraform,
-        r#"\bcidr_blocks\s*=\s*\[\s*"0\.0\.0\.0/0"|\bipv6_cidr_blocks\s*=\s*\[\s*"::/0""#,
+        r"\b(?:ipv6_)?cidr_blocks\s*=\s*\[",
         None,
         "A network rule is open to the whole internet.",
         "Limit the CIDR to known addresses, especially for SSH, RDP and databases. Ignore for public web ports or egress."
@@ -262,7 +272,7 @@ pub static RULES: &[Rule] = &[
         "config.nginx-autoindex",
         Low,
         server_conf,
-        r"(?m)^\s*autoindex\s+on\s*;",
+        r"(?m)^[ \t]*autoindex\s+on\s*;",
         None,
         "Directory listing is on, so every file in the folder can be browsed.",
         "Set autoindex off."
@@ -278,10 +288,11 @@ pub static RULES: &[Rule] = &[
     ),
 ];
 
-static STAGE: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(r"(?mi)^FROM\s+\S+\s+AS\s+(\S+)").unwrap());
-static FROM: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(r"(?i)^\s*FROM\s+(?:--platform=\S+\s+)?(\S+)").unwrap());
+static FROM: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"(?i)^[ \t]*FROM[ \t]+(?:--platform=\S+[ \t]+)?(\S+)(?:[ \t]+AS[ \t]+(\S+))?")
+        .unwrap()
+});
+static USER: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?i)^[ \t]*USER[ \t]+(\S+)").unwrap());
 static YAML_KEY: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"^\s*-?\s*([A-Za-z_][\w-]*)\s*:\s*\S").unwrap());
 // A YAML key needs a space or the line end after its colon, so `C:\Windows\...` in a `run: |`
@@ -291,21 +302,20 @@ static STEP_KEY: LazyLock<Regex> =
 // The whole `key = false`, not just the key, so `= true # was block_public_policy = false`
 // is judged by the part in the comment, which the walk then rejects.
 // The rule's own pattern (`key = false` that ends the value), found again on the line in `keep`.
-static PUBLIC_ACCESS_OFF: LazyLock<Regex> = LazyLock::new(|| {
-    let rule = RULES
-        .iter()
-        .find(|r| r.id == "config.tf-public-access-block")
-        .expect("the rule is in RULES");
-    Regex::new(rule.pattern).unwrap()
-});
+static PUBLIC_ACCESS_OFF: LazyLock<Regex> =
+    LazyLock::new(|| rule_regex("config.tf-public-access-block"));
+static OPEN_CIDR: LazyLock<Regex> = LazyLock::new(|| rule_regex("config.tf-open-ingress"));
+static PUBLIC_ACL: LazyLock<Regex> = LazyLock::new(|| rule_regex("config.tf-public-bucket"));
 // Re-used in `keep` after stripping a trailing `#` comment from a matched line.
-static REMOTE_SCRIPT: LazyLock<Regex> = LazyLock::new(|| {
+static REMOTE_SCRIPT: LazyLock<Regex> = LazyLock::new(|| rule_regex("config.remote-script"));
+
+fn rule_regex(id: &str) -> Regex {
     let rule = RULES
         .iter()
-        .find(|r| r.id == "config.remote-script")
+        .find(|r| r.id == id)
         .expect("the rule is in RULES");
     Regex::new(rule.pattern).unwrap()
-});
+}
 
 enum ShellFrame {
     DoubleQuote,
@@ -520,9 +530,67 @@ pub struct HclWalk {
     depth: usize,
     line_start: usize,
     header: Option<(usize, usize)>,
+    // The header range of every block open at `i`, outermost first.
+    open: Vec<(usize, usize)>,
     // Where the last step started when it jumped past the offset asked for (over a comment,
     // string or heredoc). Any later offset before `i` but after this is inside that same span.
     over_from: Option<usize>,
+    // What one read of the whole file settles, kept across a restart of the walk.
+    facts: FileFacts,
+}
+
+#[derive(Default)]
+struct FileFacts {
+    script_lines: Option<Vec<bool>>,
+    docker: Option<DockerFacts>,
+}
+
+#[derive(Default)]
+struct DockerFacts {
+    // FROM lines that name an earlier stage, which is no image pull.
+    stage_refs: HashSet<usize>,
+    // USER root lines that are the last USER of their stage, when the last stage runs as root.
+    root_users: HashSet<usize>,
+}
+
+impl DockerFacts {
+    fn read(text: &Text) -> Self {
+        let mut stages: HashSet<String> = HashSet::new();
+        let mut stage_refs = HashSet::new();
+        // The last USER of each stage so far, and of the stage being read: (line, is root).
+        let mut ended: Vec<(usize, bool)> = Vec::new();
+        let mut last: Option<(usize, bool)> = None;
+        for n in 1..=text.line_of(text.src.len()) {
+            let line = text.line(n);
+            if let Some(c) = FROM.captures(line) {
+                if stages.contains(&c[1].to_ascii_lowercase()) {
+                    stage_refs.insert(n);
+                }
+                if let Some(alias) = c.get(2) {
+                    stages.insert(alias.as_str().to_ascii_lowercase());
+                }
+                ended.extend(last.take());
+            } else if let Some(c) = USER.captures(line) {
+                let user = c[1].split(':').next().unwrap_or("");
+                last = Some((n, user.eq_ignore_ascii_case("root") || user == "0"));
+            }
+        }
+        let runs_as_root = last.is_none_or(|(_, root)| root);
+        let root_users = if runs_as_root {
+            ended
+                .into_iter()
+                .chain(last)
+                .filter(|&(_, root)| root)
+                .map(|(n, _)| n)
+                .collect()
+        } else {
+            HashSet::new()
+        };
+        Self {
+            stage_refs,
+            root_users,
+        }
+    }
 }
 
 impl HclWalk {
@@ -531,11 +599,40 @@ impl HclWalk {
     /// `at` is outside every block, inside a nested block, or in a comment,
     /// string or heredoc.
     fn block_at<'s>(&mut self, src: &'s str, at: usize) -> Option<&'s str> {
+        if !self.walk_to(src, at) || self.depth != 1 {
+            return None;
+        }
+        self.header.map(|(s, e)| src[s..e].trim())
+    }
+
+    /// Whether byte `at` is code: not in a comment, string or heredoc.
+    fn in_code(&mut self, src: &str, at: usize) -> bool {
+        self.walk_to(src, at)
+    }
+
+    /// Whether byte `at` (after a `walk_to` that returned true) is inside an `egress` block.
+    fn in_egress(&self, src: &str) -> bool {
+        self.open.iter().any(|&(s, e)| {
+            let header = src[s..e].rsplit('}').next().unwrap_or("");
+            let mut words = header.split_whitespace().map(|w| w.trim_matches('"'));
+            match words.next() {
+                Some("egress") => true,
+                Some("dynamic") => words.next() == Some("egress"),
+                _ => false,
+            }
+        })
+    }
+
+    /// Reads up to byte `at`; false when `at` is inside a comment, string or heredoc.
+    fn walk_to(&mut self, src: &str, at: usize) -> bool {
         if at < self.i {
             if self.over_from.is_some_and(|s| s < at) {
-                return None;
+                return false;
             }
-            *self = Self::default();
+            *self = Self {
+                facts: std::mem::take(&mut self.facts),
+                ..Self::default()
+            };
         }
         let b = src.as_bytes();
         let mut last = None;
@@ -585,10 +682,12 @@ impl HclWalk {
                     if self.depth == 0 {
                         self.header = Some((self.line_start, i));
                     }
+                    self.open.push((self.line_start, i));
                     self.depth += 1;
                 }
                 b'}' => {
                     self.depth = self.depth.saturating_sub(1);
+                    self.open.pop();
                     // A next block on the same line starts its header here.
                     if self.depth == 0 {
                         self.line_start = i + 1;
@@ -600,14 +699,47 @@ impl HclWalk {
         }
         if self.i > at {
             self.over_from = last;
-            return None;
+            return false;
         }
         self.over_from = None;
-        if self.depth != 1 {
-            return None;
-        }
-        self.header.map(|(s, e)| src[s..e].trim())
+        true
     }
+}
+
+/// Whether the list that opens at `src[open]` holds `cidr` as one of its strings. Strings and
+/// comments are read as HCL reads them, so a commented-out entry does not count.
+fn hcl_list_has(src: &str, open: usize, cidr: &str) -> bool {
+    let b = src.as_bytes();
+    let mut depth = 0usize;
+    let mut j = open;
+    while j < b.len() {
+        match b[j] {
+            b'[' => depth += 1,
+            b']' => {
+                depth -= 1;
+                if depth == 0 {
+                    return false;
+                }
+            }
+            b'"' => {
+                let end = hcl_string_end(b, j);
+                if b.get(end) == Some(&b'"') && &src[j + 1..end] == cidr {
+                    return true;
+                }
+                j = end;
+            }
+            b'#' => j = src[j..].find('\n').map_or(b.len(), |n| j + n),
+            b'/' if b.get(j + 1) == Some(&b'/') => {
+                j = src[j..].find('\n').map_or(b.len(), |n| j + n)
+            }
+            b'/' if b.get(j + 1) == Some(&b'*') => {
+                j = src[j + 2..].find("*/").map_or(b.len(), |n| j + 2 + n + 1)
+            }
+            _ => {}
+        }
+        j += 1;
+    }
+    false
 }
 
 fn is_public_access_block(header: &str) -> bool {
@@ -622,21 +754,56 @@ fn is_public_access_block(header: &str) -> bool {
 pub fn keep(file: &FileInfo, text: &Text, f: &Finding, hcl: &mut HclWalk) -> bool {
     match f.rule.as_str() {
         "config.docker-unpinned-image" => {
-            let stages: Vec<String> = STAGE
-                .captures_iter(text.src)
-                .map(|c| c[1].to_ascii_lowercase())
-                .collect();
-            FROM.captures(text.line(f.line))
-                .is_none_or(|c| !stages.contains(&c[1].to_ascii_lowercase()))
+            let docker = hcl
+                .facts
+                .docker
+                .get_or_insert_with(|| DockerFacts::read(text));
+            !docker.stage_refs.contains(&f.line)
+        }
+        "config.docker-root-user" => {
+            let docker = hcl
+                .facts
+                .docker
+                .get_or_insert_with(|| DockerFacts::read(text));
+            docker.root_users.contains(&f.line)
         }
         "config.gha-script-injection" if workflow(file) => {
             let line = text.line(f.line);
-            let yaml_comment =
-                line.trim_start().starts_with('#') && !in_workflow_block_scalar(text, f.line);
-            !yaml_comment
+            let in_script = hcl
+                .facts
+                .script_lines
+                .get_or_insert_with(|| block_scalar_lines(text))[f.line];
+            if in_script {
+                return true;
+            }
+            !line.trim_start().starts_with('#')
                 && YAML_KEY
                     .captures(line)
                     .is_none_or(|c| &c[1] == "run" || &c[1] == "script")
+        }
+        "config.privileged-container" | "config.k8s-host-access" => {
+            !text.line(f.line).trim_start().starts_with('#')
+        }
+        "config.tf-open-ingress" => {
+            let line = text.line(f.line);
+            let start = text.line_start(f.line);
+            OPEN_CIDR.find_iter(line).any(|m| {
+                let cidr = if m.as_str().starts_with("ipv6_") {
+                    "::/0"
+                } else {
+                    "0.0.0.0/0"
+                };
+                hcl.in_code(text.src, start + m.start())
+                    && !hcl.in_egress(text.src)
+                    && hcl_list_has(text.src, start + m.end() - 1, cidr)
+            })
+        }
+        "config.tf-public-bucket" => {
+            let line = text.line(f.line);
+            let start = text.line_start(f.line);
+            PUBLIC_ACL
+                .find_iter(line)
+                .any(|m| hcl.in_code(text.src, start + m.start()))
         }
         // A `#` comment (whole-line or trailing) in a shell script, PowerShell script, Dockerfile,
         // Makefile or workflow does not run; in a workflow, only a `run:` or `script:` step (or a
@@ -680,6 +847,14 @@ pub fn keep(file: &FileInfo, text: &Text, f: &Finding, hcl: &mut HclWalk) -> boo
 fn old_tls_on(line: &str) -> bool {
     const OLD: [&str; 4] = ["sslv2", "sslv3", "tlsv1", "tlsv1.1"];
     let lower = line.to_ascii_lowercase();
+    let directive = lower
+        .find("ssl_protocols")
+        .into_iter()
+        .chain(lower.find("sslprotocol"))
+        .min();
+    if directive.is_some_and(|at| lower[..at].contains('#')) {
+        return false;
+    }
     let mut words = lower.split_whitespace();
     if words.next() != Some("sslprotocol") {
         return true;
@@ -881,6 +1056,138 @@ mod tests {
         for &at in offsets.iter().chain(offsets.iter().rev()) {
             assert_eq!(walk.block_at(src, at), HclWalk::default().block_at(src, at));
         }
+    }
+
+    #[test]
+    fn script_lines_are_the_lines_of_run_and_script_blocks() {
+        let src = "jobs:\n  a:\n    steps:\n      - run: |\n          one\n\n          two: 2\n      - name: x\n        script: >-\n          three\n        env:\n          K: v\n";
+        let mask = block_scalar_lines(&Text::new(src));
+        let lines: Vec<usize> = (1..mask.len()).filter(|&n| mask[n]).collect();
+        assert_eq!(lines, [5, 7, 10]);
+    }
+
+    #[test]
+    fn docker_facts_follow_stages_in_order() {
+        let facts = |src: &str| DockerFacts::read(&Text::new(src));
+        let f = facts(
+            "FROM --platform=$BUILDPLATFORM golang:1.22 AS Builder\nFROM builder\nFROM node AS node\nFROM node\nFROM x:1 AS x\n",
+        );
+        let mut refs: Vec<usize> = f.stage_refs.into_iter().collect();
+        refs.sort();
+        assert_eq!(refs, [2, 4]);
+
+        let roots = |src: &str| {
+            let mut v: Vec<usize> = facts(src).root_users.into_iter().collect();
+            v.sort();
+            v
+        };
+        assert_eq!(roots("FROM a\nUSER root\nUSER app\n"), Vec::<usize>::new());
+        assert_eq!(roots("FROM a\nUSER app\nUSER root\n"), [3]);
+        assert_eq!(roots("FROM a\nUSER 0:0\nFROM b\n"), [2]);
+        assert_eq!(
+            roots("FROM a\nUSER root\nFROM b\nUSER app\n"),
+            Vec::<usize>::new()
+        );
+        assert_eq!(roots("FROM a\nUSER root:root\nFROM b\nUSER 0\n"), [2, 4]);
+        assert_eq!(roots("FROM a\nUSER app:root\n"), Vec::<usize>::new());
+        assert_eq!(roots("USER root\n"), [1]);
+    }
+
+    #[test]
+    fn dockerfile_names() {
+        for (name, want) in [
+            ("Dockerfile", true),
+            ("Dockerfile.dev", true),
+            ("Dockerfile-prod", true),
+            ("Dockerfile_dev", true),
+            ("api.Dockerfile", true),
+            ("Containerfile.prod", true),
+            ("Containerfile_dev", true),
+            ("Dockerfile_test.go", false),
+            ("dockerfile-parser.js", false),
+            ("Dockerfiles", false),
+        ] {
+            assert_eq!(dockerfile(&FileInfo::new(name)), want, "{name}");
+        }
+    }
+
+    #[test]
+    fn hcl_list_reads_strings_and_comments() {
+        for (src, want) in [
+            (r#"x = ["10.0.0.0/8", "0.0.0.0/0"]"#, true),
+            ("x = [\n  \"0.0.0.0/0\",\n]", true),
+            ("x = [\n  # \"0.0.0.0/0\"\n  \"10.0.0.0/8\"\n]\n", false),
+            ("x = [ // \"0.0.0.0/0\"\n]", false),
+            ("x = [ /* \"0.0.0.0/0\" */ ]", false),
+            (r#"x = ["0.0.0.0/0x", "${var.a}/0"]"#, false),
+            (r#"x = [["0.0.0.0/0"]]"#, true),
+            (r#"x = ["a"] y = ["0.0.0.0/0"]"#, false),
+            (r#"x = ["unclosed"#, false),
+        ] {
+            let open = src.find('[').unwrap();
+            assert_eq!(hcl_list_has(src, open, "0.0.0.0/0"), want, "{src}");
+        }
+    }
+
+    #[test]
+    fn hcl_walk_knows_code_and_egress_resumed_or_fresh() {
+        let src = "resource \"aws_security_group\" \"a\" {\n  ingress {\n    cidr_blocks = [\"0.0.0.0/0\"]\n  }\n  egress {\n    cidr_blocks = [\"0.0.0.0/0\"]\n  }\n  dynamic \"egress\" {\n    content {\n      cidr_blocks = [\"0.0.0.0/0\"]\n    }\n  }\n  # cidr_blocks = [\"0.0.0.0/0\"]\n}\nresource \"x\" \"y\" {\n  cidr_blocks = [\"0.0.0.0/0\"]\n}\n";
+        let offsets: Vec<usize> = OPEN_CIDR.find_iter(src).map(|m| m.start()).collect();
+        assert_eq!(offsets.len(), 5);
+        let read = |walk: &mut HclWalk, at: usize| {
+            let code = walk.in_code(src, at);
+            (code, code && walk.in_egress(src))
+        };
+        let want = [
+            (true, false),
+            (true, true),
+            (true, true),
+            (false, false),
+            (true, false),
+        ];
+        let mut walk = HclWalk::default();
+        for (&at, want) in offsets.iter().zip(want) {
+            assert_eq!(read(&mut walk, at), want, "{at}");
+        }
+        for (&at, want) in offsets.iter().zip(want).rev() {
+            assert_eq!(read(&mut walk, at), want, "{at}");
+        }
+    }
+
+    #[test]
+    fn old_tls_ignores_a_commented_directive() {
+        for (line, on) in [
+            ("# ssl_protocols TLSv1 TLSv1.1;", false),
+            ("  #SSLProtocol all -SSLv3", false),
+            ("ssl_protocols TLSv1 TLSv1.1;", true),
+            ("SSLProtocol all -SSLv3", true),
+            ("server { ssl_protocols TLSv1; }", true),
+            ("listen 443; # ssl_protocols TLSv1;", false),
+        ] {
+            assert_eq!(old_tls_on(line), on, "{line}");
+        }
+    }
+
+    #[test]
+    fn five_thousand_lines_are_judged_without_replaying_the_file() {
+        let started = std::time::Instant::now();
+        let docker = "FROM node\n".repeat(5_000);
+        let n = crate::rules::check(&FileInfo::new("Dockerfile"), &docker, true)
+            .into_iter()
+            .filter(|f| f.rule == "config.docker-unpinned-image")
+            .count();
+        assert_eq!(n, 5_000);
+        let workflow = format!(
+            "on: push\njobs:\n  a:\n    steps:\n{}",
+            "      # ${{ github.event.pull_request.title }}\n".repeat(5_000)
+        );
+        let found = crate::rules::check(&FileInfo::new(".github/workflows/a.yml"), &workflow, true);
+        assert!(
+            found
+                .iter()
+                .all(|f| f.rule != "config.gha-script-injection")
+        );
+        assert!(started.elapsed().as_secs() < 10, "{:?}", started.elapsed());
     }
 
     #[test]

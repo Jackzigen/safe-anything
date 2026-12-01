@@ -20,7 +20,7 @@ Every finding comes with the line, the reason and the fix.</p>
   <a href="https://github.com/erkamyaman/safe-anything"><img src="https://img.shields.io/github/stars/erkamyaman/safe-anything?style=social" alt="GitHub stars"></a>
 </p>
 
-<p align="center"><b><a href="#quick-start">Install</a></b> · <a href="https://github.com/erkamyaman/safe-anything/releases">Releases</a> · <a href="#for-ai-agents">Claude Code plugin</a> · <a href="#in-ci">GitHub Action</a> · <a href="docs/rules.md">All 111 rules</a> · <a href="docs/agent-setups.md">Agent setups</a><br>
+<p align="center"><b><a href="#quick-start">Install</a></b> · <a href="https://github.com/erkamyaman/safe-anything/releases">Releases</a> · <a href="#for-ai-agents">Claude Code plugin</a> · <a href="#in-ci">GitHub Action</a> · <a href="docs/rules.md">All 112 rules</a> · <a href="docs/agent-setups.md">Agent setups</a><br>
 Made in Türkiye 🇹🇷 by <a href="https://github.com/erkamyaman">erKam Yaman</a>, who also made <a href="https://github.com/erkamyaman/rust-anything">rust-anything</a> · <a href="https://github.com/sponsors/erkamyaman">❤️ Sponsor me</a> · Sponsored by <a href="https://coderabbit.link/er-kam">CodeRabbit</a> and <a href="https://www.atakdomain.com/">Atak Domain</a></p>
 
 <p align="center">
@@ -33,11 +33,11 @@ Made in Türkiye 🇹🇷 by <a href="https://github.com/erkamyaman">erKam Yaman
   <tr>
     <td width="25%" valign="top">
       <b>Your code</b><br>
-      SQL and command injection, XSS, <code>eval</code>, SSRF, path traversal, unsafe deserialization, weak crypto. Nine languages and SQL.
+      SQL and command injection, XSS, <code>eval</code>, SSRF, path traversal, unsafe deserialization, weak crypto. Ten languages and SQL.
     </td>
     <td width="25%" valign="top">
       <b>Your secrets</b><br>
-      Cloud and AI keys, tokens, private keys, passwords, and <code>.env</code> mistakes: committed env files, real values in <code>.env.example</code>, secrets behind <code>NEXT_PUBLIC_</code> or <code>VITE_</code>. Always redacted in the output.
+      Cloud and AI keys, tokens, private keys, passwords, and <code>.env</code> mistakes: committed env files, real values in <code>.env.example</code>, secrets behind <code>NEXT_PUBLIC_</code> or <code>VITE_</code>. The secrets it recognises are masked in the output.
     </td>
     <td width="25%" valign="top">
       <b>Your stack</b><br>
@@ -58,7 +58,11 @@ safe-anything .
 ```
 
 That's it. No config, no account, no upload. It exits with 1 when something high or critical is
-found, so it works as a pre-commit or CI check as is.
+found, so it works as a pre-commit or CI check as is. It exits with 2 when the scan did not finish:
+the dependency check failed (OSV.dev unreachable, blocked or timed out), a lockfile was too large
+or binary to read, or a file or folder could not be read. The report then says "the scan did not
+finish" and names why, instead of "No problems found." `--fail-on never` keeps the exit code 0 and
+still prints the reason.
 
 ```bash
 safe-anything . --json             # machine-readable report
@@ -71,9 +75,15 @@ safe-anything . --include-tests    # also report findings in tests and fixtures
 safe-anything --list-rules
 ```
 
-- `.gitignore` is respected. List more paths in `.safe-anything-ignore`; it only adds to what is
-  skipped, it cannot bring back what is listed below.
-- These are never scanned, and the report only counts the files it did scan:
+- `.gitignore` files inside the folder you scan are respected, nested ones too. Ignore files outside
+  it are not used: a `.gitignore` above the scanned folder, `.ignore`, `.git/info/exclude` and your
+  global gitignore never hide a finding. A file that git tracks but `.gitignore` also lists (a `.env`
+  committed before it was ignored) is scanned when `git` is installed and the folder is a repository.
+  List more paths in `.safe-anything-ignore`, in the scanned folder or below it; it only adds to what
+  is skipped, it cannot bring back a path `.gitignore` lists or what is listed below.
+- `safe-anything mcp` starts the MCP server. To scan a folder that is called `mcp`, write `./mcp`.
+- These are never scanned when found inside the folder you scan, and the report only counts the files it did scan.
+  Name one of the folders as the path itself (`safe-anything build/`) and it is scanned; the file rules below still apply:
   - folders `.git`, `node_modules`, `target`, `vendor`, `dist`, `build`, `.next`, `.venv`, `venv`,
     `__pycache__`, `Pods`, `.gradle` and `.claude/worktrees`, so generated code in `build/` is
     not checked
@@ -82,13 +92,23 @@ safe-anything --list-rules
   - `*.min.js`, `*.map`, `*.jsonl` and `*.log`
   - binary files: images, fonts, archives, media and compiled files by their extension (`.png`, `.woff2`,
     `.zip`, `.mp4`, `.class`, ...), and any other file with a zero byte in its first 8 KB. A text file
-    saved under one of those extensions is not scanned either.
+    saved under one of those extensions is not scanned either. UTF-16 files that start with a byte
+    order mark (PowerShell's `>` output) are decoded and scanned, and a UTF-8 byte order mark is
+    skipped; UTF-32 is not read.
   - `*.lock` files get the dependency check but no code rules
 - `safe-anything:ignore` in a comment silences that line (or the next one). Follow it with rule ids,
   `// safe-anything:ignore code.weak-hash, code.eval`, to silence only those rules. An id that is no
   rule (a typo) silences nothing, so the finding stays in the report.
 - In tests, specs and fixtures only real provider keys and private keys count, unless you pass
   `--include-tests`.
+- Env files are `.env`, `.env.*`, `*.env` (`prod.env`), `*.env.example` and `.envrc`. A value in a
+  variable named like a secret (`*_PASSWORD`, `*_SECRET`, `*_TOKEN`, `*_API_KEY`) is reported from 8
+  characters on, in other credential-like names from 16; placeholders, URLs without a password and
+  short values made only of digits or only of lowercase letters are skipped. `NEXT_PUBLIC_`, `VITE_` and `EXPO_PUBLIC_` variables
+  whose name says secret, password, private key or an API, access, auth, admin, bearer, refresh or
+  session token are reported, because the build ships them to the browser. Plain `*_KEY` and
+  `*_TOKEN` names with a public prefix (`NEXT_PUBLIC_SUPABASE_ANON_KEY`, `VITE_MAPBOX_TOKEN`) are
+  not reported, on purpose: those keys are public by design.
 
 On a codebase that already has findings, save them once and fail only on new ones:
 
@@ -97,15 +117,21 @@ safe-anything . --write-baseline .safe-anything-baseline.json
 safe-anything . --baseline .safe-anything-baseline.json
 ```
 
-The baseline holds each finding's rule, path and a SHA-256 of its line, not the line itself, so it
-can be committed. A finding counts as known when all three match, wherever the line moved to. Paths
-are relative to the scanned folder, so scan the same folder you saved it from. Only files written by
-`--write-baseline` are read, not `--json` reports. Review changes to it like code: an entry added to
-it hides that finding.
+The baseline holds each finding's rule, path and a SHA-256 of its whole line, not the line itself,
+so it can be committed. Any secret on the line is masked as in the report before it is hashed, so
+the hash of a short password cannot be guessed from the file; the other side of that is that a
+secret rotated to a new value with the same first characters, on an otherwise identical line, stays
+hidden. A finding counts as known when all three match, wherever the line moved to, and an edit
+anywhere else on the line brings it back. Identical lines count one entry each. Paths are relative
+to the scanned folder, so scan the same folder you saved it from. A baseline written by an earlier
+release still works (it hashed the first 160 characters of the line); write a new one to get the
+whole-line hash. `--write-baseline` refuses to write after a scan that did not finish, because the
+file would leave findings out. Only files written by `--write-baseline` are read, not `--json`
+reports. Review changes to it like code: an entry added to it hides that finding.
 
 ## What it finds
 
-111 rules, each with a CWE id, an OWASP category and a link to the OWASP page that explains it.
+112 rules, each with a CWE id, an OWASP category and a link to the OWASP page that explains it.
 The full list is in [docs/rules.md](docs/rules.md).
 
 | | |
@@ -140,7 +166,8 @@ Or, as a Claude Code plugin with the skill that tells the agent how to triage an
 /plugin install safe-anything@safe-anything
 ```
 
-Tools: `scan` (path, offline, severity, include_tests) and `list_rules`. The skill is in
+Tools: `scan` (path, offline, severity, include_tests) and `list_rules`. A `scan` that did not finish
+answers with `isError: true` and an `incomplete` list, not an empty result. The skill is in
 [skills/safe-anything](skills/safe-anything/SKILL.md).
 
 ## In CI
@@ -156,7 +183,9 @@ Tools: `scan` (path, offline, severity, include_tests) and `list_rules`. The ski
     sarif_file: safe-anything.sarif
 ```
 
-Findings then show up in the repository's Security tab and on pull requests.
+Findings then show up in the repository's Security tab and on pull requests. The job fails with
+exit code 2, after the SARIF file is written, when the scan did not finish (OSV.dev unreachable, a
+file that cannot be read); `fail-on: never` keeps the job green and still prints the reason.
 
 ## Measured
 
@@ -174,7 +203,7 @@ doing.
 | [anthropics/skills](https://github.com/anthropics/skills) | 392 | 6 | `innerHTML` in local review pages (5), `shell=True` in a script that runs commands by design |
 | [vercel-labs/agent-skills](https://github.com/vercel-labs/agent-skills) | 439 | 0 | |
 | [rust-anything](https://github.com/erkamyaman/rust-anything) | 3,134 | 6 | `innerHTML` in GIF demo pages (5), an action on `@master` |
-| safe-anything itself | 53 | 0 | checked in CI on every push |
+| safe-anything itself | 76 | 0 | checked in CI on every push |
 
 <p align="center">
   <img src="docs/assets/express-clean.gif" alt="safe-anything on expressjs/express: no problems found, 216 files scanned in 0.03 s." width="820">
@@ -195,7 +224,7 @@ lockfile listed under Dependencies. Nothing is executed. The only network call i
 names and versions to OSV.dev ([privacy](docs/privacy.md)).
 
 It finds known patterns; it does not trace data through your program. A clean scan means none of
-these 111 problems were found, not that the code is safe. [Design notes](docs/adr).
+these 112 problems were found, not that the code is safe. [Design notes](docs/adr).
 
 ## Credits
 

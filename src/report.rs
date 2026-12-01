@@ -53,8 +53,18 @@ pub fn terminal(report: &Report, style: &Style) -> String {
         let _ = writeln!(out, "         {} {}\n", style.paint("32", "Fix:"), f.fix);
     }
     let count = |s: Severity| findings.iter().filter(|f| f.severity == s).count();
-    if findings.is_empty() {
+    let incomplete = report.incomplete();
+    if findings.is_empty() && incomplete.is_empty() {
         let _ = writeln!(out, "{}", style.paint("1;32", "No problems found."));
+    } else if findings.is_empty() {
+        let _ = writeln!(
+            out,
+            "{}",
+            style.paint(
+                "1;33",
+                "No problems found in what was scanned, but the scan did not finish."
+            )
+        );
     } else {
         let parts: Vec<String> = [
             Severity::Critical,
@@ -133,6 +143,13 @@ pub fn terminal(report: &Report, style: &Style) -> String {
             )
         );
     }
+    for reason in &incomplete {
+        let _ = writeln!(
+            out,
+            "{}",
+            style.paint("1;33", &format!("Incomplete: {reason}."))
+        );
+    }
     out
 }
 
@@ -177,6 +194,64 @@ mod tests {
             "{out}"
         );
         assert!(!summary(1, 1).contains("binary lockfile"));
+    }
+
+    #[test]
+    fn failed_dependency_check_is_not_reported_as_clean() {
+        let report = Report {
+            dependency_check: DependencyCheck::Failed("OSV query failed: 403".into()),
+            ..Default::default()
+        };
+        let out = terminal(&report, &Style { color: false });
+        assert!(!out.contains("No problems found."), "{out}");
+        assert!(
+            out.contains("No problems found in what was scanned, but the scan did not finish."),
+            "{out}"
+        );
+        assert!(
+            out.contains(
+                "Incomplete: the dependency check did not complete: OSV query failed: 403."
+            ),
+            "{out}"
+        );
+    }
+
+    #[test]
+    fn unreadable_files_are_counted_and_the_first_few_named() {
+        let report = Report {
+            unreadable: (1..=7).map(|i| format!("d/f{i}.js")).collect(),
+            dependency_check: DependencyCheck::Skipped,
+            ..Default::default()
+        };
+        let out = terminal(&report, &Style { color: false });
+        assert!(!out.contains("No problems found."), "{out}");
+        assert!(
+            out.contains(
+                "Incomplete: 7 files or folders could not be read and were not scanned: d/f1.js, d/f2.js, d/f3.js, d/f4.js, d/f5.js and 2 more."
+            ),
+            "{out}"
+        );
+        let one = Report {
+            unreadable: vec!["x".into()],
+            ..Default::default()
+        };
+        assert!(
+            terminal(&one, &Style { color: false })
+                .contains("Incomplete: 1 file or folder could not be read and was not scanned: x."),
+        );
+    }
+
+    #[test]
+    fn skipped_lockfiles_only_count_when_the_dependency_check_ran() {
+        let report = |check| Report {
+            lockfiles_too_large: vec!["package-lock.json".into()],
+            dependency_check: check,
+            ..Default::default()
+        };
+        assert!(report(DependencyCheck::Skipped).incomplete().is_empty());
+        let online = terminal(&report(DependencyCheck::Done), &Style { color: false });
+        assert!(!online.contains("No problems found."), "{online}");
+        assert!(online.contains("1 lockfile was not checked"), "{online}");
     }
 
     #[test]

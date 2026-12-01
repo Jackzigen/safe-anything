@@ -14,7 +14,7 @@ inputs:
     description: Lowest severity to report (low, medium, high, critical)
     default: low
   fail-on:
-    description: Fail the job when a finding is at least this severe (low, medium, high, critical, never)
+    description: Fail the job when a finding is at least this severe (low, medium, high, critical, never). A scan that did not finish (dependency check failed, a file could not be read) fails it with exit code 2 unless this is never
     default: high
   offline:
     description: Skip the OSV.dev dependency lookup
@@ -50,8 +50,19 @@ runs:
           VERSION=$(gh release view --repo erkamyaman/safe-anything --json tagName --jq .tagName)
         fi
         dir=$(mktemp -d "$RUNNER_TEMP/safe-anything.XXXXXX")
-        gh release download "$VERSION" --repo erkamyaman/safe-anything --pattern "*-${target}.*" --dir "$dir"
+        gh release download "$VERSION" --repo erkamyaman/safe-anything --pattern "*-${target}.*" --pattern SHA256SUMS --dir "$dir"
         cd "$dir"
+        [ -f SHA256SUMS ] || { echo "release $VERSION has no SHA256SUMS, refusing to install an unverified binary"; exit 1; }
+        if command -v sha256sum > /dev/null; then sum=(sha256sum -c -); else sum=(shasum -a 256 -c -); fi
+        verified=0
+        for f in *-"${target}".*; do
+          [ -e "$f" ] || continue
+          line=$(awk -v f="$f" '$2 == f || $2 == "*" f' SHA256SUMS)
+          [ -n "$line" ] || { echo "$f is not listed in SHA256SUMS"; exit 1; }
+          printf '%s\n' "$line" | "${sum[@]}" || { echo "checksum mismatch for $f"; exit 1; }
+          verified=$((verified + 1))
+        done
+        [ "$verified" -gt 0 ] || { echo "no archive for ${target} in release $VERSION"; exit 1; }
         for f in *.tar.gz; do [ -e "$f" ] && tar xzf "$f"; done
         for f in *.zip; do [ -e "$f" ] && 7z x -y "$f" > /dev/null; done
         bin=$(find "$dir" -type f \( -name safe-anything -o -name safe-anything.exe \) | head -1)
@@ -67,7 +78,11 @@ runs:
         BASELINE: ${{ inputs.baseline }}
       run: |
         args=("$SCAN_PATH" --severity "$SEVERITY")
-        [ "$OFFLINE" = true ] && args+=(--offline)
+        case "$(printf '%s' "$OFFLINE" | tr '[:upper:]' '[:lower:]')" in
+          true | 1 | yes) args+=(--offline) ;;
+          false | 0 | no | "") ;;
+          *) echo "offline must be true or false, got: $OFFLINE"; exit 2 ;;
+        esac
         [ -n "$BASELINE" ] && args+=(--baseline "$BASELINE")
         case "$(safe-anything --help)" in
           *--sarif-file*)

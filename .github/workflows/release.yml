@@ -24,12 +24,25 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
         with:
           targets: ${{ matrix.target }}
-      - name: Check the tag matches Cargo.toml
+      - name: Check the tag matches the version files and the changelog
         shell: bash
         run: |
           version=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)
           test "v$version" = "$GITHUB_REF_NAME" || { echo "tag $GITHUB_REF_NAME, Cargo.toml $version"; exit 1; }
+          for check in 'plugin/.claude-plugin/plugin.json:.version' 'server.json:.version' 'server.json:.packages[0].version'; do
+            file=${check%%:*}
+            field=${check#*:}
+            found=$(jq -r "$field" "$file" | tr -d '\r')
+            test "v$found" = "$GITHUB_REF_NAME" || { echo "tag $GITHUB_REF_NAME, $file $field $found"; exit 1; }
+          done
+          sh scripts/release-notes.sh "$version" > /dev/null
       - run: cargo build --release --locked --target ${{ matrix.target }}
+      - name: Check the binary reports the tag
+        shell: bash
+        run: |
+          bin="target/${{ matrix.target }}/release/safe-anything"
+          [ -f "$bin.exe" ] && bin="$bin.exe"
+          "$bin" --version | grep -qF -- " ${GITHUB_REF_NAME#v}" || { echo "$bin --version does not report ${GITHUB_REF_NAME#v}"; exit 1; }
       - name: Package
         shell: bash
         run: |
@@ -71,8 +84,10 @@ jobs:
         run: |
           (cd dist && sha256sum -- * > SHA256SUMS)
           version="${GITHUB_REF_NAME#v}"
-          awk -v v="$version" '/^## /{ if (on) exit; if (index($0, "## " v " ") == 1) { on = 1; next } } on' CHANGELOG.md > notes.md
-          gh release create "$GITHUB_REF_NAME" dist/* --title "$GITHUB_REF_NAME" --notes-file notes.md --verify-tag
+          sh scripts/release-notes.sh "$version" > notes.md
+          flags=()
+          case "$version" in *-*) flags+=(--prerelease) ;; esac
+          gh release create "$GITHUB_REF_NAME" dist/* --title "$GITHUB_REF_NAME" --notes-file notes.md --verify-tag "${flags[@]}"
 
   npm:
     needs: build
@@ -95,10 +110,12 @@ jobs:
         run: |
           version="${GITHUB_REF_NAME#v}"
           dir=$(node scripts/npm-packages.mjs "$version" npm-bin npm-out)
+          flags=()
+          case "$version" in *-*) flags+=(--tag next) ;; esac
           if npm view "safe-anything@$version" version > /dev/null 2>&1; then
             echo "safe-anything@$version is already on npm"
           else
-            npm publish "$dir" --access public
+            npm publish "$dir" --access public "${flags[@]}"
           fi
 
   crates:

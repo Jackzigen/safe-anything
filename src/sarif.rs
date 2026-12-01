@@ -1,4 +1,5 @@
 use std::collections::BTreeSet;
+use std::fmt::Write;
 
 use serde_json::{Value, json};
 
@@ -32,6 +33,19 @@ fn escape_markdown(s: &str) -> String {
             out.push('\\');
         }
         out.push(c);
+    }
+    out
+}
+
+/// A path as a URI reference: each segment percent-encoded, `/` kept.
+fn uri(path: &str) -> String {
+    let mut out = String::with_capacity(path.len());
+    for b in path.bytes() {
+        if b.is_ascii_alphanumeric() || matches!(b, b'-' | b'.' | b'_' | b'~' | b'/') {
+            out.push(b as char);
+        } else {
+            let _ = write!(out, "%{b:02X}");
+        }
     }
     out
 }
@@ -79,7 +93,7 @@ pub fn render(report: &Report) -> Value {
                 "message": { "text": format!("{} Fix: {}", f.message, f.fix) },
                 "locations": [{
                     "physicalLocation": {
-                        "artifactLocation": { "uri": f.path },
+                        "artifactLocation": { "uri": uri(&f.path) },
                         "region": { "startLine": f.line },
                     },
                 }],
@@ -100,4 +114,19 @@ pub fn render(report: &Report) -> Value {
             "results": results,
         }],
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::uri;
+
+    #[test]
+    fn uri_encodes_each_segment_and_keeps_slashes() {
+        assert_eq!(uri("src/app.js"), "src/app.js");
+        assert_eq!(uri("../a-b_c~d.js"), "../a-b_c~d.js");
+        assert_eq!(uri("sp ace/100%#a b.js"), "sp%20ace/100%25%23a%20b.js");
+        assert_eq!(uri("what?.js"), "what%3F.js");
+        assert_eq!(uri("d\u{e9}j\u{e0}.js"), "d%C3%A9j%C3%A0.js");
+        assert_eq!(uri("a\\b"), "a%5Cb");
+    }
 }

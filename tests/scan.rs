@@ -15,6 +15,11 @@ fn check_with(family: &str, options: safe_anything::Options, packages: Option<us
         .map(|l| l.trim().to_string())
         .collect();
     let report = safe_anything::scan(&root, &options).unwrap();
+    assert!(
+        report.files_scanned > 0,
+        "no file of {} was scanned: an ignore file above the temp dir may hide them",
+        root.display()
+    );
     if let Some(n) = packages {
         assert_eq!(report.packages_checked, n, "packages read from lockfiles");
     }
@@ -40,18 +45,15 @@ fn secrets() {
 fn secrets_without_gitignore() {
     // Self-contained: the project is built in a temp dir so the test does not
     // depend on a fixture folder that must exist alongside it.
-    let root =
-        std::env::temp_dir().join(format!("safe-anything-no-gitignore-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&root);
-    std::fs::create_dir_all(&root).unwrap();
+    let dir = common::TempDir::new("no-gitignore");
+    let root = dir.path();
     std::fs::write(root.join(".env"), "SETTING=example-value\n").unwrap();
-    let report = safe_anything::scan(&root, &safe_anything::Options::offline()).unwrap();
+    let report = safe_anything::scan(root, &safe_anything::Options::offline()).unwrap();
     let finding = report
         .findings
         .iter()
         .find(|f| f.rule == "secret.env-not-ignored")
         .expect("expected an unignored .env finding");
-    let _ = std::fs::remove_dir_all(&root);
     assert_eq!(finding.path, ".env");
     assert_eq!(finding.line, 1);
     assert!(
@@ -64,15 +66,10 @@ fn secrets_without_gitignore() {
 
 #[test]
 fn env_example_without_gitignore() {
-    let root = std::env::temp_dir().join(format!(
-        "safe-anything-example-no-gitignore-{}",
-        std::process::id()
-    ));
-    let _ = std::fs::remove_dir_all(&root);
-    std::fs::create_dir_all(&root).unwrap();
+    let dir = common::TempDir::new("example-no-gitignore");
+    let root = dir.path();
     std::fs::write(root.join(".env.example"), "SETTING=\n").unwrap();
-    let report = safe_anything::scan(&root, &safe_anything::Options::offline()).unwrap();
-    let _ = std::fs::remove_dir_all(&root);
+    let report = safe_anything::scan(root, &safe_anything::Options::offline()).unwrap();
     assert!(
         !report
             .findings
@@ -84,14 +81,12 @@ fn env_example_without_gitignore() {
 
 #[test]
 fn env_not_ignored_marker_with_rule_ids() {
-    let root =
-        std::env::temp_dir().join(format!("safe-anything-ignore-ids-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&root);
-    std::fs::create_dir_all(&root).unwrap();
+    let dir = common::TempDir::new("ignore-ids");
+    let root = dir.path();
     std::fs::write(root.join(".env"), "SETTING=example-value\n").unwrap();
     let reported = |gitignore: &str| {
         std::fs::write(root.join(".gitignore"), gitignore).unwrap();
-        let report = safe_anything::scan(&root, &safe_anything::Options::offline()).unwrap();
+        let report = safe_anything::scan(root, &safe_anything::Options::offline()).unwrap();
         report
             .findings
             .iter()
@@ -100,7 +95,6 @@ fn env_not_ignored_marker_with_rule_ids() {
     let other = reported("# safe-anything:ignore code.eval\nnode_modules\n");
     let this = reported("# safe-anything:ignore secret.env-not-ignored\nnode_modules\n");
     let bare = reported("# safe-anything:ignore\nnode_modules\n");
-    let _ = std::fs::remove_dir_all(&root);
     assert!(other, "a marker for another rule keeps the finding");
     assert!(!this, "a marker for this rule drops it");
     assert!(!bare, "a bare marker drops it");
@@ -108,10 +102,8 @@ fn env_not_ignored_marker_with_rule_ids() {
 
 #[test]
 fn file_kinds_scanned_and_skipped() {
-    let root =
-        std::env::temp_dir().join(format!("safe-anything-file-kinds-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&root);
-    std::fs::create_dir_all(&root).unwrap();
+    let dir = common::TempDir::new("file-kinds");
+    let root = dir.path();
     let line = format!("aws_access_key_id = {}\n", common::fake("aws"));
     let filler = "x".repeat(10_000);
     let files: &[(&str, Vec<u8>)] = &[
@@ -142,8 +134,7 @@ fn file_kinds_scanned_and_skipped() {
     for (name, bytes) in files {
         std::fs::write(root.join(name), bytes).unwrap();
     }
-    let report = safe_anything::scan(&root, &safe_anything::Options::offline()).unwrap();
-    let _ = std::fs::remove_dir_all(&root);
+    let report = safe_anything::scan(root, &safe_anything::Options::offline()).unwrap();
     let found: BTreeSet<&str> = report
         .findings
         .iter()
@@ -184,15 +175,13 @@ fn gitignore_must_really_match_env() {
         (".env*\n!.env.production\n", ".env.production", false),
         (".env\n!.env.example\n", ".env.production", false),
     ];
-    let root =
-        std::env::temp_dir().join(format!("safe-anything-env-patterns-{}", std::process::id()));
     let mut wrong = Vec::new();
     for (gitignore, env, expected) in cases {
-        let _ = std::fs::remove_dir_all(&root);
-        std::fs::create_dir_all(&root).unwrap();
+        let dir = common::TempDir::new("env-patterns");
+        let root = dir.path();
         std::fs::write(root.join(".gitignore"), gitignore).unwrap();
         std::fs::write(root.join(env), "DEBUG=1\n").unwrap();
-        let report = safe_anything::scan(&root, &safe_anything::Options::offline()).unwrap();
+        let report = safe_anything::scan(root, &safe_anything::Options::offline()).unwrap();
         let found = report
             .findings
             .iter()
@@ -201,7 +190,6 @@ fn gitignore_must_really_match_env() {
             wrong.push((gitignore, env, expected));
         }
     }
-    let _ = std::fs::remove_dir_all(&root);
     assert!(
         wrong.is_empty(),
         "(gitignore, env file, expected finding): {wrong:#?}"
@@ -307,12 +295,9 @@ fn big_lockfile(dir: &std::path::Path, n: usize, sorted: bool) -> u64 {
 
 #[test]
 fn large_lockfile_is_still_read() {
-    let root = std::env::temp_dir().join(format!("safe-anything-big-lock-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&root);
-    std::fs::create_dir_all(&root).unwrap();
-    let size = big_lockfile(&root, 12_000, true);
-    let report = safe_anything::scan(&root, &safe_anything::Options::offline()).unwrap();
-    let _ = std::fs::remove_dir_all(&root);
+    let dir = common::TempDir::new("big-lock");
+    let size = big_lockfile(dir.path(), 12_000, true);
+    let report = safe_anything::scan(dir.path(), &safe_anything::Options::offline()).unwrap();
     assert!(
         size > 2 * 1024 * 1024,
         "the lockfile should be over 2 MB, it is {size} bytes"
@@ -325,13 +310,8 @@ fn large_lockfile_is_still_read() {
 
 #[test]
 fn large_lockfile_out_of_byte_order_keeps_its_lines() {
-    let root = std::env::temp_dir().join(format!(
-        "safe-anything-big-lock-unsorted-{}",
-        std::process::id()
-    ));
-    let _ = std::fs::remove_dir_all(&root);
-    std::fs::create_dir_all(&root).unwrap();
-    big_lockfile(&root, 12_000, false);
+    let dir = common::TempDir::new("big-lock-unsorted");
+    big_lockfile(dir.path(), 12_000, false);
     let options = safe_anything::Options {
         advisories: Some(Box::new(Known(&[
             ("npm", "pkg-9", "1.0.9"),
@@ -340,8 +320,7 @@ fn large_lockfile_out_of_byte_order_keeps_its_lines() {
         ]))),
         include_tests: false,
     };
-    let report = safe_anything::scan(&root, &options).unwrap();
-    let _ = std::fs::remove_dir_all(&root);
+    let report = safe_anything::scan(dir.path(), &options).unwrap();
     let mut lines: Vec<usize> = report.findings.iter().map(|f| f.line).collect();
     lines.sort_unstable();
     assert_eq!(report.packages_checked, 12_000);
@@ -350,8 +329,8 @@ fn large_lockfile_out_of_byte_order_keeps_its_lines() {
 
 #[test]
 fn binary_bun_lockfile_is_named() {
-    let root = std::env::temp_dir().join(format!("safe-anything-bun-lockb-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&root);
+    let dir = common::TempDir::new("bun-lockb");
+    let root = dir.path();
     std::fs::create_dir_all(root.join("web")).unwrap();
     for name in ["bun.lockb", "web/bun.lockb"] {
         std::fs::write(root.join(name), b"\0bun-lockfile").unwrap();
@@ -359,8 +338,7 @@ fn binary_bun_lockfile_is_named() {
     // Another binary file, and a text lockfile, are not named.
     std::fs::write(root.join("logo.bin"), b"\0\0\0").unwrap();
     std::fs::write(root.join("web/yarn.lock"), "").unwrap();
-    let report = safe_anything::scan(&root, &safe_anything::Options::offline()).unwrap();
-    let _ = std::fs::remove_dir_all(&root);
+    let report = safe_anything::scan(root, &safe_anything::Options::offline()).unwrap();
     assert_eq!(report.lockfiles_binary, ["bun.lockb", "web/bun.lockb"]);
     assert!(report.lockfiles_too_large.is_empty());
     assert_eq!(report.packages_checked, 0);
@@ -368,8 +346,8 @@ fn binary_bun_lockfile_is_named() {
 
 #[test]
 fn binary_bun_lockfile_is_omitted_when_a_text_lockfile_sits_next_to_it() {
-    let root = std::env::temp_dir().join(format!("safe-anything-bun-both-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&root);
+    let dir = common::TempDir::new("bun-both");
+    let root = dir.path();
     std::fs::create_dir_all(root.join("a")).unwrap();
     std::fs::create_dir_all(root.join("b")).unwrap();
     for name in ["bun.lock", "a/bun.lock"] {
@@ -382,8 +360,7 @@ fn binary_bun_lockfile_is_omitted_when_a_text_lockfile_sits_next_to_it() {
     for name in ["bun.lockb", "a/bun.lockb", "b/bun.lockb"] {
         std::fs::write(root.join(name), b"\0bun-lockfile").unwrap();
     }
-    let report = safe_anything::scan(&root, &safe_anything::Options::offline()).unwrap();
-    let _ = std::fs::remove_dir_all(&root);
+    let report = safe_anything::scan(root, &safe_anything::Options::offline()).unwrap();
     // Only the lone binary lockfile is named; the one beside bun.lock is not.
     assert_eq!(report.lockfiles_binary, ["b/bun.lockb"]);
     assert_eq!(report.packages_checked, 0);
@@ -391,8 +368,8 @@ fn binary_bun_lockfile_is_omitted_when_a_text_lockfile_sits_next_to_it() {
 
 #[test]
 fn lockfile_over_the_limit_is_named() {
-    let root = std::env::temp_dir().join(format!("safe-anything-huge-lock-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&root);
+    let dir = common::TempDir::new("huge-lock");
+    let root = dir.path();
     std::fs::create_dir_all(root.join("web")).unwrap();
     // Sized from the metadata, so these are never read.
     let over = 64 * 1024 * 1024 + 1;
@@ -402,8 +379,28 @@ fn lockfile_over_the_limit_is_named() {
             .set_len(over)
             .unwrap();
     }
-    let report = safe_anything::scan(&root, &safe_anything::Options::offline()).unwrap();
-    let _ = std::fs::remove_dir_all(&root);
+    let report = safe_anything::scan(root, &safe_anything::Options::offline()).unwrap();
     assert_eq!(report.lockfiles_too_large, ["web/yarn.lock"]);
     assert_eq!(report.packages_checked, 0);
+}
+
+#[test]
+fn crlf_lockfiles_keep_their_line_endings() {
+    let source = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/deps");
+    for name in ["py/poetry.lock", "yarn/yarn.lock"] {
+        for root in [source.as_path(), common::fixtures().join("deps").as_path()] {
+            let bytes = std::fs::read(root.join(name)).unwrap();
+            let text = String::from_utf8(bytes).unwrap();
+            assert!(
+                text.contains("\r\n"),
+                "{name} in {} lost its CRLF line endings",
+                root.display()
+            );
+            assert!(
+                !text.replace("\r\n", "").contains('\n'),
+                "{name} in {} mixes line endings",
+                root.display()
+            );
+        }
+    }
 }

@@ -6,6 +6,9 @@ set -eu
 cd "$(dirname "$0")/.."
 chrome="${CHROME:-/Applications/Google Chrome.app/Contents/MacOS/Google Chrome}"
 fps=12
+frames=""
+trap 'rm -rf "$frames"' EXIT
+trap 'exit 1' INT TERM
 for page in docs/assets/gif/*.html; do
   name=$(basename "$page" .html)
   if [ $# -gt 0 ]; then
