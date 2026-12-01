@@ -506,8 +506,18 @@ fn toml_packages(file: &FileInfo, text: &str, eco: &str, need_source: bool) -> V
                     p.local = true;
                 }
             }
-            // poetry writes where a package that is not from PyPI comes from here.
-            Table::Source => p.local |= l.starts_with("type ="),
+            // poetry writes where a package that is not from PyPI comes from here; a
+            // `legacy` source is a package index, which can be a mirror of PyPI.
+            Table::Source => {
+                if let Some((key, v)) = l.split_once('=')
+                    && key.trim() == "type"
+                {
+                    p.local |= matches!(
+                        v.trim().trim_matches('"'),
+                        "git" | "directory" | "file" | "url"
+                    );
+                }
+            }
             Table::Other => {}
         }
     }
@@ -886,13 +896,16 @@ pub fn findings(packages: &[Package], found: HashMap<usize, Vec<Advisory>>) -> V
                         "No single version is known to fix every advisory ({each}); read the advisories before choosing an upgrade.{rest}"
                     )
                 }
-                (Some(v), []) => format!("Upgrade {} to {v} or later.", p.name),
+                (Some(v), []) => format!(
+                    "Upgrade {} to {v}, the version checked against the advisories; consult their affected ranges before choosing a later release.",
+                    p.name
+                ),
                 (Some(v), [one]) => format!(
-                    "Upgrade {} to {v} or later; it does not fix {one}, which has no fixed version yet.",
+                    "Upgrade {} to {v}, the version checked against the advisories; it does not fix {one}, which has no fixed version yet. Consult the affected ranges before choosing a later release.",
                     p.name
                 ),
                 (Some(v), many) => format!(
-                    "Upgrade {} to {v} or later; it does not fix {}, which have no fixed version yet.",
+                    "Upgrade {} to {v}, the version checked against the advisories; it does not fix {}, which have no fixed version yet. Consult the affected ranges before choosing a later release.",
                     p.name,
                     many.join(", ")
                 ),
@@ -1359,9 +1372,10 @@ fn merged(p: &Package, group: &[String], ds: &[&Value]) -> Advisory {
     first
 }
 
-/// When the advisories name different fixes, the nearest version that none of them
-/// still lists as affected, if there is one, becomes the fix of all of them: a fix
-/// that one advisory reintroduces the problem past is not a fix to promise.
+/// The nearest version at or above the latest fix that none of the advisories that
+/// have one still lists as affected, if there is one, becomes the fix of all of them,
+/// whether they named the same fix or not: a fix that an advisory reintroduces the
+/// problem at is not a fix to promise.
 fn settle(p: &Package, list: &mut [(Advisory, Vec<&Value>)]) {
     let cmp = |a: &str, b: &str| version_cmp(&p.ecosystem, a, b);
     let fixes: Vec<&str> = list
@@ -1371,9 +1385,6 @@ fn settle(p: &Package, list: &mut [(Advisory, Vec<&Value>)]) {
     let Some(top) = fixes.iter().copied().max_by(|a, b| cmp(a, b)) else {
         return;
     };
-    if fixes.iter().all(|f| cmp(f, top).is_eq()) {
-        return;
-    }
     let top = top.to_string();
     let safe = list
         .iter()
@@ -1402,6 +1413,7 @@ fn settle(p: &Package, list: &mut [(Advisory, Vec<&Value>)]) {
 fn affects(d: &Value, p: &Package, version: &str) -> bool {
     let cmp = |a: &str, b: &str| version_cmp(&p.ecosystem, a, b);
     let up_to = |event: &str| event == "0" || cmp(event, version).is_le();
+    let past = |event: &str| cmp(event, version).is_lt();
     matching(d, p).any(|a| {
         a["versions"]
             .as_array()
@@ -1420,7 +1432,7 @@ fn affects(d: &Value, p: &Package, version: &str) -> bool {
                         .into_iter()
                         .flatten()
                         .filter_map(|e| {
-                            [("fixed", 0), ("last_affected", 0), ("introduced", 1)]
+                            [("fixed", 0), ("last_affected", 1), ("introduced", 2)]
                                 .into_iter()
                                 .find_map(|(k, rank)| e[k].as_str().map(|v| (rank, v)))
                         })
@@ -1433,9 +1445,9 @@ fn affects(d: &Value, p: &Package, version: &str) -> bool {
                     });
                     let mut affected = false;
                     for (rank, event) in events {
-                        if rank == 1 {
+                        if rank == 2 {
                             affected |= up_to(event);
-                        } else if up_to(event) {
+                        } else if if rank == 1 { past(event) } else { up_to(event) } {
                             affected = false;
                         }
                     }
@@ -2063,12 +2075,12 @@ mod tests {
         let f = findings(&[package("foo", 1)], found);
         assert_eq!(
             f[0].fix,
-            "Upgrade foo to 1.2.0 or later; it does not fix B, which has no fixed version yet."
+            "Upgrade foo to 1.2.0, the version checked against the advisories; it does not fix B, which has no fixed version yet. Consult the affected ranges before choosing a later release."
         );
         let found = HashMap::from([(0, vec![known("A", Severity::High, Some("1.2.0"))])]);
         assert_eq!(
             findings(&[package("foo", 1)], found)[0].fix,
-            "Upgrade foo to 1.2.0 or later."
+            "Upgrade foo to 1.2.0, the version checked against the advisories; consult their affected ranges before choosing a later release."
         );
     }
 
@@ -2642,7 +2654,12 @@ mod tests {
         let fixes: Vec<_> = list.iter().map(|a| a.fixed.as_deref()).collect();
         assert_eq!(fixes, [Some("2.2.0"), Some("2.2.0")]);
         let f = findings(&many(1), HashMap::from([(0, list)]));
-        assert_eq!(f[0].fix, "Upgrade p0 to 2.2.0 or later.");
+        assert!(
+            f[0].fix
+                .starts_with("Upgrade p0 to 2.2.0, the version checked"),
+            "{}",
+            f[0].fix
+        );
     }
 
     #[test]
@@ -2653,6 +2670,107 @@ mod tests {
             json!([{"introduced": "0"}, {"fixed": "1.3.0"}]))]});
         let list = upgrade(Box::leak(Box::new([("A-1", a), ("B-1", b)])));
         let f = findings(&many(1), HashMap::from([(0, list)]));
-        assert_eq!(f[0].fix, "Upgrade p0 to 1.3.0 or later.");
+        assert!(
+            f[0].fix
+                .starts_with("Upgrade p0 to 1.3.0, the version checked"),
+            "{}",
+            f[0].fix
+        );
+    }
+
+    #[test]
+    fn poetry_legacy_sources_are_still_looked_up() {
+        let text = "[[package]]\nname = \"mirrored\"\nversion = \"1.0.0\"\n\n[package.source]\ntype = \"legacy\"\nurl = \"https://mirror.example/simple\"\nreference = \"mirror\"\n\n[[package]]\nname = \"gitty\"\nversion = \"2.0.0\"\n\n[package.source]\ntype = \"git\"\nurl = \"https://github.com/x/gitty.git\"\n\n[[package]]\nname = \"flat\"\nversion = \"3.0.0\"\n\n[package.source]\ntype = \"file\"\nurl = \"flat-3.0.0.tar.gz\"\n\n[[package]]\nname = \"web\"\nversion = \"4.0.0\"\n\n[package.source]\ntype = \"url\"\nurl = \"https://example.com/web-4.0.0.tar.gz\"\n\n[[package]]\nname = \"dir\"\nversion = \"5.0.0\"\n\n[package.source]\ntype = \"directory\"\nurl = \"../dir\"\n";
+        assert_eq!(lock("poetry.lock", text), [row("mirrored", "1.0.0", 3)]);
+    }
+
+    fn timeline(events: Value) -> Value {
+        affecting("p0", "npm", events)
+    }
+
+    fn settled(details: Vec<(&'static str, Value)>) -> Vec<Option<String>> {
+        let details: &'static [(&'static str, Value)] = Box::leak(details.into_boxed_slice());
+        let t = osv(&["A-1", "B-1"], move |id, _| {
+            Ok(details.iter().find(|(i, _)| *i == id).unwrap().1.clone())
+        });
+        lookup_with(&t, &many(1))
+            .unwrap()
+            .remove(&0)
+            .unwrap()
+            .into_iter()
+            .map(|a| a.fixed)
+            .collect()
+    }
+
+    fn some(v: &str) -> Option<String> {
+        Some(v.to_string())
+    }
+
+    #[test]
+    fn last_affected_is_inclusive_but_fixed_is_not() {
+        let a = json!({"id": "A-1", "affected": [timeline(json!([
+            {"introduced": "0"}, {"fixed": "1.1.0"}, {"introduced": "2.0.0"}, {"last_affected": "2.1.0"}]))]});
+        let b = json!({"id": "B-1", "affected": [timeline(json!([{"introduced": "0"}, {"fixed": "2.1.0"}]))]});
+        let list = settled(vec![("A-1", a.clone()), ("B-1", b.clone())]);
+        assert_eq!(list, [some("1.1.0"), some("2.1.0")]);
+        let a = json!({"id": "A-1", "affected": [timeline(json!([
+            {"introduced": "0"}, {"fixed": "1.1.0"}, {"introduced": "2.0.0"}, {"fixed": "2.1.0"}]))]});
+        assert_eq!(
+            settled(vec![("A-1", a), ("B-1", b)]),
+            [some("2.1.0"), some("2.1.0")]
+        );
+        let d = json!({"affected": [timeline(json!([{"introduced": "2.0.0"}, {"last_affected": "2.1.0"}]))]});
+        let mut p = package("p0", 1);
+        for (version, hit) in [
+            ("1.9.9", false),
+            ("2.0.0", true),
+            ("2.1.0", true),
+            ("2.1.1", false),
+        ] {
+            p.version = version.into();
+            assert_eq!(affects(&d, &p, version), hit, "{version}");
+        }
+    }
+
+    #[test]
+    fn a_fix_is_checked_against_every_range_even_when_the_advisories_agree() {
+        let first = json!({"id": "A-1", "affected": [timeline(json!([{"introduced": "0"}, {"fixed": "2.0.0"}]))]});
+        let back = json!({"id": "B-1", "affected": [
+            timeline(json!([{"introduced": "0"}, {"fixed": "2.0.0"}])),
+            timeline(json!([{"introduced": "2.0.0"}, {"fixed": "2.1.0"}]))]});
+        assert_eq!(
+            settled(vec![("A-1", first.clone()), ("B-1", back.clone())]),
+            [some("2.1.0"), some("2.1.0")]
+        );
+        let alone = json!({"id": "A-1", "affected": [
+            timeline(json!([{"introduced": "0"}, {"fixed": "2.0.0"}])),
+            timeline(json!([{"introduced": "2.0.0"}, {"fixed": "2.1.0"}]))]});
+        let t = osv(&["A-1"], move |_, _| Ok(alone.clone()));
+        let list = lookup_with(&t, &many(1)).unwrap().remove(&0).unwrap();
+        assert_eq!(list[0].fixed.as_deref(), Some("2.1.0"));
+        let t = osv(&["A-1"], move |_, _| Ok(first.clone()));
+        let list = lookup_with(&t, &many(1)).unwrap().remove(&0).unwrap();
+        assert_eq!(list[0].fixed.as_deref(), Some("2.0.0"));
+    }
+
+    #[test]
+    fn the_upgrade_names_the_checked_version_and_does_not_promise_later_ones() {
+        let found = HashMap::from([(0, vec![known("A", Severity::High, Some("1.2.0"))])]);
+        let fix = findings(&[package("foo", 1)], found)[0].fix.clone();
+        assert!(fix.starts_with("Upgrade foo to 1.2.0"), "{fix}");
+        assert!(!fix.contains("or later"), "{fix}");
+        assert!(fix.contains("affected ranges"), "{fix}");
+        let found = HashMap::from([(
+            0,
+            vec![
+                known("A", Severity::High, Some("1.2.0")),
+                known("B", Severity::Critical, None),
+                known("C", Severity::Low, None),
+            ],
+        )]);
+        let fix = findings(&[package("foo", 1)], found)[0].fix.clone();
+        assert!(fix.contains("does not fix B, C"), "{fix}");
+        assert!(!fix.contains("or later"), "{fix}");
+        assert!(fix.contains("affected ranges"), "{fix}");
     }
 }

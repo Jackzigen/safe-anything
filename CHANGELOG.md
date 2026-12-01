@@ -194,10 +194,16 @@
     answer for another advisory is not trusted, fixes are matched on ecosystem and name, PyPI
     epochs are compared first, and when no single version fixes every advisory the report says so.
     A malformed answer from OSV.dev fails the check instead of reading as clean.
+    The upgrade text names the version it checked and says to read the affected ranges before
+    choosing a later release, `last_affected` is inclusive, and Poetry `legacy` sources are looked
+    up again.
   - Agent files: a plaintext Codex `http_headers` finding suggests `bearer_token_env_var` and
     `env_http_headers`, a credential split over lines in a Codex TOML string no longer shows its
     first part in the report, a deeply nested or long-keyed `.codex/config.toml` no longer crashes
     the scanner, and emoji with the presentation selector are not hidden Unicode.
+    MCP endpoint findings point at the argument's own line, only endpoint arguments are checked
+    for `http://`, a `uvx` git branch such as `2026-dev` is not a pin, and a JSONC comment cannot
+    join two tokens or stay unterminated.
   - Env files: `export KEY="value";` in `.envrc` is reported, and unquoted values are reported from
     the same length as quoted ones.
 - Code: Rust files are now checked. `code.command-injection` reports `Command::new("sh")` (also

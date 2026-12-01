@@ -33,8 +33,24 @@ const inside = (dir, target) => {
     rel === '' || (rel !== '..' && !rel.startsWith(`..${path.sep}`) && !path.isAbsolute(rel))
   )
 }
-for (const keep of [root, process.cwd(), binDir]) {
-  if (inside(outDir, keep)) {
+const real = (target) => {
+  const tail = []
+  let head = target
+  for (;;) {
+    try {
+      return path.join(fs.realpathSync(head), ...tail)
+    } catch {
+      const parent = path.dirname(head)
+      if (parent === head) return target
+      tail.unshift(path.basename(head))
+      head = parent
+    }
+  }
+}
+const binaries = platforms.map((key) => path.join(binDir, `npm-${key}`, exeOf(key)))
+const realOut = real(outDir)
+for (const keep of [root, process.cwd(), binDir, ...binaries]) {
+  if (inside(outDir, keep) || inside(realOut, real(keep))) {
     console.error(`refusing to delete ${outDir}: it contains ${keep}`)
     process.exit(2)
   }

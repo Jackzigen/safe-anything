@@ -206,6 +206,9 @@ pub struct AgentSecret {
     pub literal: String,
 }
 
+/// `serde_json`'s own limit on how deep a value may nest.
+const JSON_DEPTH_LIMIT: usize = 128;
+
 pub fn structured(file: &FileInfo, text: &Text) -> Vec<(Finding, Option<AgentSecret>)> {
     if ends_with_path(file, ".codex/config.toml") {
         return structured_toml(file, text);
@@ -213,9 +216,13 @@ pub fn structured(file: &FileInfo, text: &Text) -> Vec<(Finding, Option<AgentSec
     if !is_mcp_config(file) {
         return Vec::new();
     }
-    let json = match serde_json::from_str::<Value>(&strip_jsonc(text.src)) {
+    let plain = match strip_jsonc(text.src) {
+        Ok(plain) => plain,
+        Err(line) => return unreadable(file, text, line, JSON_DEPTH_LIMIT),
+    };
+    let json = match serde_json::from_str::<Value>(&plain) {
         Ok(json) => json,
-        Err(e) => return unreadable(file, text, e.line()),
+        Err(e) => return unreadable(file, text, e.line(), JSON_DEPTH_LIMIT),
     };
     let mut out = Vec::new();
     for key in ["mcpServers", "servers", "mcp", "context_servers"] {
@@ -244,7 +251,12 @@ pub fn structured(file: &FileInfo, text: &Text) -> Vec<(Finding, Option<AgentSec
 
 /// A config the scanner cannot read is one it cannot check, so say so instead of reporting
 /// nothing.
-fn unreadable(file: &FileInfo, text: &Text, line: usize) -> Vec<(Finding, Option<AgentSecret>)> {
+fn unreadable(
+    file: &FileInfo,
+    text: &Text,
+    line: usize,
+    depth_limit: usize,
+) -> Vec<(Finding, Option<AgentSecret>)> {
     if text.src.trim_start_matches('\u{feff}').trim().is_empty() {
         return Vec::new();
     }
@@ -258,7 +270,9 @@ fn unreadable(file: &FileInfo, text: &Text, line: usize) -> Vec<(Finding, Option
                 id: "agent.unparseable-config",
                 family: Family::Agent,
                 severity: Severity::Low,
-                message: "This agent config could not be read (invalid syntax, or nested more than 128 levels deep), so its MCP servers and permissions were not checked.",
+                message: &format!(
+                    "This agent config could not be read (invalid syntax, or nested more than {depth_limit} levels deep), so its MCP servers and permissions were not checked."
+                ),
                 fix: UNREADABLE_FIX,
             },
         ),
@@ -271,7 +285,7 @@ fn structured_toml(file: &FileInfo, text: &Text) -> Vec<(Finding, Option<AgentSe
     let mut out = Vec::new();
     if let Some(offset) = doc.mcp_error {
         let line = text.line_of(offset);
-        out.extend(unreadable(file, text, line));
+        out.extend(unreadable(file, text, line, TOML_DEPTH_LIMIT));
     }
     let Some(servers) = doc.root.get("mcp_servers").and_then(Value::as_object) else {
         return out;
@@ -438,28 +452,62 @@ fn check_server(
     toml: Option<(&TomlKeys, &str)>,
     out: &mut Vec<(Finding, Option<AgentSecret>)>,
 ) {
-    let strings = |a: &Vec<Value>| -> Vec<String> {
-        a.iter()
-            .filter_map(|v| v.as_str().map(String::from))
-            .collect()
+    let server_keys = match toml {
+        Some(_) => HashMap::new(),
+        None => value_object(text.src, start)
+            .map(|at| object_keys(text.src, at))
+            .unwrap_or_default(),
     };
+    let locate = |path: &[&str]| -> Option<usize> {
+        match toml {
+            Some((keys, name)) => keys.get(&toml_path(name, path)).copied(),
+            None => {
+                let (last, parents) = path.split_last()?;
+                if parents.is_empty() {
+                    server_keys.get(*last).copied()
+                } else {
+                    keys_at(text.src, &server_keys, parents).get(*last).copied()
+                }
+            }
+        }
+    };
+    let server_key = |field: &str| locate(&[field]);
     let mut argv: Vec<String> = Vec::new();
+    let mut argv_at: Vec<Option<usize>> = Vec::new();
+    let mut add = |path: &[&str], value: &Value| match value {
+        Value::String(s) => {
+            let at = locate(path).and_then(|k| argument_offsets(text.src, k, toml.is_some()));
+            argv.push(s.clone());
+            argv_at.push(at.and_then(|a| a.first().copied()));
+        }
+        Value::Array(items) => {
+            let at = locate(path)
+                .and_then(|k| argument_offsets(text.src, k, toml.is_some()))
+                .filter(|a| a.len() == items.len());
+            for (i, item) in items.iter().enumerate() {
+                if let Some(s) = item.as_str() {
+                    argv.push(s.to_string());
+                    argv_at.push(at.as_ref().map(|a| a[i]));
+                }
+            }
+        }
+        _ => {}
+    };
     match server.get("command") {
-        Some(Value::String(c)) => argv.push(c.clone()),
-        Some(Value::Array(a)) => argv.extend(strings(a)),
+        Some(value @ (Value::String(_) | Value::Array(_))) => add(&["command"], value),
         // Zed's older form: `"command": { "path": ..., "args": [...], "env": {...} }`.
         Some(Value::Object(o)) => {
-            if let Some(Value::String(p)) = o.get("path") {
-                argv.push(p.clone());
+            if let Some(path @ Value::String(_)) = o.get("path") {
+                add(&["command", "path"], path);
             }
-            if let Some(Value::Array(a)) = o.get("args") {
-                argv.extend(strings(a));
+            if let Some(args @ Value::Array(_)) = o.get("args") {
+                add(&["command", "args"], args);
             }
         }
         _ => {}
     }
-    if let Some(Value::Array(a)) = server.get("args") {
-        argv.extend(strings(a));
+    if let Some(args @ Value::Array(_)) = server.get("args") {
+        add(&["args"], args);
     }
     if let Some(spec) = unpinned(&argv) {
         let quoted = format!("\"{spec}\"");
@@ -483,18 +531,6 @@ fn check_server(
             None,
         ));
     }
-    let server_keys = match toml {
-        Some(_) => HashMap::new(),
-        None => value_object(text.src, start)
-            .map(|at| object_keys(text.src, at))
-            .unwrap_or_default(),
-    };
-    let server_key = |field: &str| -> Option<usize> {
-        match toml {
-            Some((keys, name)) => keys.get(&toml_path(name, &[field])).copied(),
-            None => server_keys.get(field).copied(),
-        }
-    };
     // Local servers get credentials in `env`; remote ones in `headers` (`http_headers` is Codex's
     // name for it).
     let mut groups: Vec<(Vec<&str>, bool, &serde_json::Map<String, Value>)> = Vec::new();
@@ -641,20 +677,87 @@ fn check_server(
         push_insecure(scheme, line);
     }
     // `mcp-remote` and similar wrappers take the server's address as an argument. Only a whole
-    // argument (or the value of `--flag=`) counts; a URL inside other text is not an endpoint.
-    let mut words = command_line_words(&argv);
-    words.extend(command_line_words(&unwrapped(&argv)));
+    // argument or the value of an endpoint option (`--url=`) counts; a URL inside other text, or
+    // the value of an option such as `--label`, is not an endpoint.
+    let mut found = endpoint_words(&command_line_words(&argv));
+    found.extend(endpoint_words(&command_line_words(&unwrapped(&argv))));
     let mut seen = HashSet::new();
-    words.retain(|w| seen.insert(w.clone()));
-    for arg in &words {
-        let url = match arg.strip_prefix('-') {
-            Some(_) => arg.split_once('=').map_or("", |(_, v)| v),
-            None => arg,
+    found.retain(|(_, w)| seen.insert(w.clone()));
+    for (scheme, word) in found {
+        let origin = argv
+            .iter()
+            .position(|a| *a == word)
+            .or_else(|| argv.iter().position(|a| a.contains(&word)));
+        let at = origin.and_then(|i| argv_at[i]).unwrap_or(start);
+        push_insecure(scheme, text.line_of(at));
+    }
+}
+
+/// Options whose value is the address of the server.
+const ENDPOINT_OPTIONS: &[&str] = &[
+    "url",
+    "uri",
+    "endpoint",
+    "server",
+    "server-url",
+    "sse-url",
+    "http-url",
+    "mcp-url",
+    "remote-url",
+    "sse",
+    "http",
+    "remote",
+    "streamable-http",
+    "streamablehttp",
+];
+
+/// Flags that take no value, so a URL after one is still a positional argument.
+const FLAGS_WITHOUT_VALUE: &[&str] = &[
+    "--allow-http",
+    "--debug",
+    "--insecure",
+    "--silent",
+    "--verbose",
+    "--yes",
+    "-y",
+    "-q",
+    "-v",
+];
+
+fn endpoint_option(flag: &str) -> bool {
+    let name = flag.trim_start_matches('-').replace('_', "-");
+    ENDPOINT_OPTIONS
+        .iter()
+        .any(|o| name.eq_ignore_ascii_case(o))
+}
+
+/// The words that are an insecure server address: a whole argument that does not belong to some
+/// other option, or the value of an endpoint option.
+fn endpoint_words(words: &[String]) -> Vec<(&'static str, String)> {
+    let mut found = Vec::new();
+    for (i, word) in words.iter().enumerate() {
+        let (url, counts) = if word.starts_with('-') {
+            match word.split_once('=') {
+                Some((flag, value)) => (value, endpoint_option(flag)),
+                None => continue,
+            }
+        } else {
+            let owned = i
+                .checked_sub(1)
+                .map(|p| words[p].as_str())
+                .is_some_and(|prev| {
+                    prev.starts_with('-')
+                        && !prev.contains('=')
+                        && !endpoint_option(prev)
+                        && !FLAGS_WITHOUT_VALUE.contains(&prev)
+                });
+            (word.as_str(), !owned)
         };
-        if let Some(scheme) = insecure_remote_scheme(url) {
-            push_insecure(scheme, line_after(text, start, arg));
+        if let Some(scheme) = counts.then(|| insecure_remote_scheme(url)).flatten() {
+            found.push((scheme, word.clone()));
         }
     }
+    found
 }
 
 /// The arguments of a command: the arrays as they are, but a first element that is a whole
@@ -1201,13 +1304,35 @@ fn python_pinned(pkg: &str) -> bool {
     if pkg.starts_with("git+") {
         return tail.is_some_and(|r| {
             !r.contains('/')
-                && (r.len() >= 7 && r.chars().all(|c| c.is_ascii_hexdigit())
-                    || r.strip_prefix('v')
-                        .unwrap_or(r)
-                        .starts_with(|c: char| c.is_ascii_digit()))
+                && (r.len() >= 7 && r.chars().all(|c| c.is_ascii_hexdigit()) || version_tag(r))
         });
     }
     tail.is_some_and(|v| !v.is_empty() && v != "latest")
+}
+
+/// A whole release tag such as `1.2`, `v1.2.3` or `v1.2.3-rc.1`; a branch like `2026-dev` is not.
+fn version_tag(r: &str) -> bool {
+    let r = r.strip_prefix('v').unwrap_or(r);
+    let r = r.split_once('+').map_or(r, |(version, _)| version);
+    let (numbers, pre) = match r.split_once('-') {
+        Some((n, p)) => (n, Some(p)),
+        None => (r, None),
+    };
+    let parts: Vec<&str> = numbers.split('.').collect();
+    parts.len() >= 2
+        && parts
+            .iter()
+            .all(|p| !p.is_empty() && p.chars().all(|c| c.is_ascii_digit()))
+        && pre.is_none_or(|p| {
+            !p.is_empty()
+                && p.starts_with(|c: char| c.is_ascii_alphanumeric())
+                && p.split('.').all(|id| {
+                    !id.is_empty() && id.chars().all(|c| c.is_ascii_alphanumeric() || c == '-')
+                })
+                && ["alpha", "beta", "rc", "pre", "preview", "post"]
+                    .iter()
+                    .any(|k| p.to_ascii_lowercase().starts_with(k))
+        })
 }
 
 fn npm_pinned(pkg: &str) -> bool {
@@ -1329,14 +1454,19 @@ fn parse_toml(src: &str) -> TomlDoc {
         };
         let res = res.and_then(|()| r.end_of_statement());
         if res.is_err() {
-            let in_mcp = if src[at..].starts_with('[') {
-                src[at..]
+            let in_mcp = match r.first_component(at) {
+                Some(first) if src[at..].starts_with('[') => first == "mcp_servers",
+                Some(first) => table
+                    .first()
+                    .map_or(first == "mcp_servers", |t| t == "mcp_servers"),
+                None if src[at..].starts_with('[') => src[at..]
                     .trim_start_matches('[')
                     .trim_start()
-                    .starts_with("mcp_servers")
-            } else {
-                table.first().is_some_and(|t| t == "mcp_servers")
-                    || src[at..].starts_with("mcp_servers")
+                    .starts_with("mcp_servers"),
+                None => {
+                    table.first().is_some_and(|t| t == "mcp_servers")
+                        || src[at..].starts_with("mcp_servers")
+                }
             };
             if in_mcp && doc.mcp_error.is_none() {
                 doc.mcp_error = Some(at);
@@ -1371,6 +1501,20 @@ impl TomlReader<'_> {
                 _ => return,
             }
         }
+    }
+
+    /// The decoded first part of the key (or table name) a statement at `at` starts with.
+    fn first_component(&self, at: usize) -> Option<String> {
+        let mut r = TomlReader {
+            src: self.src,
+            i: at,
+            defined: HashSet::new(),
+        };
+        while r.peek() == Some(b'[') {
+            r.i += 1;
+        }
+        r.blanks();
+        r.key_part().ok()
     }
 
     fn end_of_statement(&mut self) -> TomlResult<()> {
@@ -1706,23 +1850,7 @@ fn insert_toml(
 /// when it reads as `expected`. A multi-line string's range runs over its lines.
 fn toml_value_string(src: &str, key_at: usize, expected: &str) -> Option<(usize, usize)> {
     let b = src.as_bytes();
-    let mut i = match b.get(key_at)? {
-        b'"' => string_end(b, key_at)? + 1,
-        b'\'' => key_at + 1 + src[key_at + 1..].find('\'')? + 1,
-        _ => {
-            let mut i = key_at;
-            while b
-                .get(i)
-                .is_some_and(|c| c.is_ascii_alphanumeric() || *c == b'_' || *c == b'-')
-            {
-                i += 1;
-            }
-            i
-        }
-    };
-    i = skip_blank(b, i);
-    (b.get(i) == Some(&b'=')).then_some(())?;
-    i = skip_blank(b, i + 1);
+    let i = value_at(src, key_at, true)?;
     let (quote, escapes) = match b.get(i)? {
         b'"' => ("\"\"\"", true),
         b'\'' => ("'''", false),
@@ -1799,6 +1927,101 @@ fn string_end(b: &[u8], open: usize) -> Option<usize> {
     None
 }
 
+/// Where the value of the key at `key_at` starts: just after the `:` of a JSON member or the `=`
+/// of a TOML one.
+fn value_at(src: &str, key_at: usize, toml: bool) -> Option<usize> {
+    let b = src.as_bytes();
+    if toml {
+        let mut i = match b.get(key_at)? {
+            b'"' => string_end(b, key_at)? + 1,
+            b'\'' => key_at + 1 + src[key_at + 1..].find('\'')? + 1,
+            _ => {
+                let mut i = key_at;
+                while b
+                    .get(i)
+                    .is_some_and(|c| c.is_ascii_alphanumeric() || *c == b'_' || *c == b'-')
+                {
+                    i += 1;
+                }
+                i
+            }
+        };
+        i = skip_blank(b, i);
+        (b.get(i) == Some(&b'=')).then_some(())?;
+        Some(skip_blank(b, i + 1))
+    } else {
+        let colon = skip_blank_and_comments(src, string_end(b, key_at)? + 1);
+        (b.get(colon) == Some(&b':')).then_some(())?;
+        Some(skip_blank_and_comments(src, colon + 1))
+    }
+}
+
+/// The offset of the value of the key at `key_at`, or of each item when it is an array.
+fn argument_offsets(src: &str, key_at: usize, toml: bool) -> Option<Vec<usize>> {
+    let at = value_at(src, key_at, toml)?;
+    if src.as_bytes().get(at) != Some(&b'[') {
+        return Some(vec![at]);
+    }
+    let b = src.as_bytes();
+    let mut items = Vec::new();
+    let mut i = at + 1;
+    loop {
+        i = if toml {
+            let mut j = skip_blank(b, i);
+            while b.get(j) == Some(&b'#') {
+                j = skip_blank(b, src[j..].find('\n').map_or(b.len(), |n| j + n));
+            }
+            j
+        } else {
+            skip_blank_and_comments(src, i)
+        };
+        match b.get(i)? {
+            b']' => return Some(items),
+            b',' => i += 1,
+            _ => {
+                items.push(i);
+                let end = skip_item(src, i, toml)?;
+                if end == i {
+                    return None;
+                }
+                i = end;
+            }
+        }
+    }
+}
+
+/// The offset just past the array item that starts at `i`: where its `,` or the closing `]` is.
+fn skip_item(src: &str, mut i: usize, toml: bool) -> Option<usize> {
+    let b = src.as_bytes();
+    let mut depth = 0usize;
+    loop {
+        match *b.get(i)? {
+            b'"' if toml && src[i..].starts_with("\"\"\"") => {
+                i += 6 + multiline_end(&src[i + 3..], "\"\"\"")?;
+            }
+            b'"' => i = string_end(b, i)? + 1,
+            b'\'' if toml && src[i..].starts_with("\'\'\'") => {
+                i += 6 + multiline_end(&src[i + 3..], "\'\'\'")?;
+            }
+            b'\'' if toml => i += 2 + src[i + 1..].find('\'')?,
+            b'[' | b'{' => {
+                depth += 1;
+                i += 1;
+            }
+            b']' | b'}' if depth > 0 => {
+                depth -= 1;
+                i += 1;
+            }
+            b',' | b']' | b'}' if depth == 0 => return Some(i),
+            b'#' if toml => i = src[i..].find('\n').map_or(b.len(), |n| i + n),
+            b'/' if !toml && matches!(b.get(i + 1), Some(b'/' | b'*')) => {
+                i = skip_blank_and_comments(src, i);
+            }
+            _ => i += 1,
+        }
+    }
+}
+
 fn skip_blank(b: &[u8], mut i: usize) -> usize {
     while i < b.len() && b[i].is_ascii_whitespace() {
         i += 1;
@@ -1814,21 +2037,21 @@ fn line_after(text: &Text, start: usize, needle: &str) -> usize {
     text.line_of(at)
 }
 
-fn strip_jsonc(src: &str) -> String {
-    let mut out = String::with_capacity(src.len());
-    let mut chars = src
-        .strip_prefix('\u{feff}')
-        .unwrap_or(src)
-        .chars()
-        .peekable();
+/// The text as JSON: comments become blank space (keeping their line breaks, so `tr/* x */ue` stays
+/// invalid) and a trailing comma is dropped. A `/*` that is never closed is an error, with the line
+/// it starts on.
+fn strip_jsonc(src: &str) -> Result<String, usize> {
+    let body = src.strip_prefix('\u{feff}').unwrap_or(src);
+    let mut out = String::with_capacity(body.len());
+    let mut chars = body.char_indices().peekable();
     let mut in_str = false;
     let mut comma: Option<usize> = None;
     let mut prev = ' ';
-    while let Some(c) = chars.next() {
+    while let Some((at, c)) = chars.next() {
         if in_str {
             out.push(c);
             if c == '\\' {
-                if let Some(n) = chars.next() {
+                if let Some((_, n)) = chars.next() {
                     out.push(n);
                 }
             } else if c == '"' {
@@ -1839,24 +2062,30 @@ fn strip_jsonc(src: &str) -> String {
             comma = None;
             prev = c;
             out.push(c);
-        } else if c == '/' && chars.peek() == Some(&'/') {
-            for n in chars.by_ref() {
+        } else if c == '/' && chars.peek().map(|&(_, n)| n) == Some('/') {
+            for (_, n) in chars.by_ref() {
                 if n == '\n' {
                     out.push('\n');
                     break;
                 }
             }
-        } else if c == '/' && chars.peek() == Some(&'*') {
+        } else if c == '/' && chars.peek().map(|&(_, n)| n) == Some('*') {
             chars.next();
+            out.push(' ');
             let mut prev = ' ';
-            for n in chars.by_ref() {
+            let mut closed = false;
+            for (_, n) in chars.by_ref() {
                 if n == '\n' {
                     out.push('\n');
                 }
                 if prev == '*' && n == '/' {
+                    closed = true;
                     break;
                 }
                 prev = n;
+            }
+            if !closed {
+                return Err(body[..at].matches('\n').count() + 1);
             }
         } else {
             if c == ',' {
@@ -1875,7 +2104,7 @@ fn strip_jsonc(src: &str) -> String {
             out.push(c);
         }
     }
-    out
+    Ok(out)
 }
 
 #[cfg(test)]
@@ -2205,6 +2434,19 @@ mod tests {
                 None,
             ),
             (
+                &[
+                    "uvx",
+                    "--from",
+                    "git+https://github.com/e/r@2026-dev",
+                    "cmd",
+                ],
+                Some("git+https://github.com/e/r@2026-dev"),
+            ),
+            (
+                &["uvx", "--from", "git+https://github.com/e/r@1.2.3", "cmd"],
+                None,
+            ),
+            (
                 &["uvx", "--from", "git+ssh://git@github.com/e/r", "cmd"],
                 Some("git+ssh://git@github.com/e/r"),
             ),
@@ -2248,16 +2490,18 @@ mod tests {
             "{\"a\": \"x,]\",}",
             "{\"a\": {\"b\": [],},}",
         ] {
-            let json: Value = serde_json::from_str(&strip_jsonc(src)).expect(src);
+            let json: Value = serde_json::from_str(&strip_jsonc(src).unwrap()).expect(src);
             assert!(json.get("a").is_some(), "{src}");
         }
-        let json: Value = serde_json::from_str(&strip_jsonc("{\"a\": \"x,]\",}")).unwrap();
+        let json: Value = serde_json::from_str(&strip_jsonc("{\"a\": \"x,]\",}").unwrap()).unwrap();
         assert_eq!(json["a"], "x,]");
-        assert!(serde_json::from_str::<Value>(&strip_jsonc("{\"a\": [1,,]}")).is_err());
-        assert!(serde_json::from_str::<Value>(&strip_jsonc("{\"a\": 1 \"b\": 2,}")).is_err());
+        assert!(serde_json::from_str::<Value>(&strip_jsonc("{\"a\": [1,,]}").unwrap()).is_err());
+        assert!(
+            serde_json::from_str::<Value>(&strip_jsonc("{\"a\": 1 \"b\": 2,}").unwrap()).is_err()
+        );
         for src in ["{,}", "[,]", "{\"a\": [ /* x */ ,]}", "{\"a\": {\n,\n}}"] {
             assert!(
-                serde_json::from_str::<Value>(&strip_jsonc(src)).is_err(),
+                serde_json::from_str::<Value>(&strip_jsonc(src).unwrap()).is_err(),
                 "{src}"
             );
         }
