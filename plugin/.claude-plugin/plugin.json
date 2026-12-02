@@ -1,6 +1,6 @@
 {
   "name": "safe-anything",
-  "version": "1.2.0",
+  "version": "1.2.1",
   "description": "Find the holes before someone else does: scan code, secrets, mobile and cloud config, dependencies and the AI agent setup around them, from Claude Code over MCP.",
   "author": {
     "name": "Erkam Yaman",

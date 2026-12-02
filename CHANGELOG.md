@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 1.2.1 (2026-12-02)
+
 - Code: the Python `code.command-injection` rule no longer lets an escaped quote in a raw
   string hide a dynamic command (`os.system(r"echo \") " + user)` is reported), and it now
   reports a triple-quoted string joined with `+` or `%` in `os.system`, `os.popen`,
@@ -49,12 +51,14 @@
   or repeated is still flagged. Files under `.agents/skills/` and `.hermes/skills/` are read as
   agent files (#292 by @mlubbad).
 
-- A scan of an explicitly named file now reports read errors with the file path and exits with code 2.
+- A scan of an explicitly named file now reports read errors with the file path and exits with
+  code 2 (#281 by @jxnxts).
 
 - Agent: `agent.hidden-unicode` is tested on the Variation Selectors Supplement
   (`U+E0100`–`U+E01EF`) and the Arabic Letter Mark (`U+061C`), which it flags. Variation selectors
   `U+FE00`–`U+FE0E`, the word joiner and invisible operators (`U+2060`–`U+2064`) are flagged too.
-  `U+FE0F` stays quiet only right after an emoji or in a keycap (`1`, `U+FE0F`, `U+20E3`).
+  `U+FE0F` stays quiet only right after an emoji or in a keycap (`1`, `U+FE0F`, `U+20E3`)
+  (#282 by @brixtonpham).
 - Audit: every file of the repository (169 files, every line) was read by nine reviewers, each
   following Tobi Lütke's method: find all the implicit state machines in the code, then make a TLA+
   model of them. A finding only counted once it was proved by a failing test or by a counterexample
@@ -278,7 +282,7 @@
   @qwist1233-cpu).
 - Code: `code.xss-inner-html` now skips assignments sanitized on the same line (`purify` or
   `sanitize`) and one-line static template literals without `${`, while `${...}` templates,
-  concatenated templates, and multi-line templates stay reported.
+  concatenated templates, and multi-line templates stay reported (#278 by @brixtonpham).
 
 ## 1.2.0 (2026-11-30)
 

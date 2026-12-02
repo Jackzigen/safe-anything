@@ -173,7 +173,7 @@ answers with `isError: true` and an `incomplete` list, not an empty result. The 
 ## In CI
 
 ```yaml
-- uses: erkamyaman/safe-anything@v1.2.0
+- uses: erkamyaman/safe-anything@v1.2.1
   with:
     fail-on: high
     # baseline: .safe-anything-baseline.json   # fail only on findings not in it
