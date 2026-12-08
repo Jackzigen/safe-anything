@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- MCP: `tools/call` with an unknown tool name, or with none, now answers with a JSON-RPC error
+  (`-32602`, "unknown tool scna") instead of a tool result with `isError: true`, as the spec's
+  error handling for tools asks. Errors from a known tool (a missing `path`, an unknown severity,
+  an unfinished scan) stay tool results.
+
 - Agent: `agent.sensitive-file-access` now skips credential paths that appear under a
   forbidding instruction in the same clause (such as `Never read ~/.ssh or ~/.aws/credentials`,
   `Do not access ~/.ssh`, or `Must not touch ~/.ssh/id_rsa`). Positive reads, instructions
