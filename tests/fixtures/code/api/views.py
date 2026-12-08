@@ -56,3 +56,5 @@ ws.run_forever(sslopt={"cert_reqs": ssl.CERT_NONE})
 sock = ssl.wrap_socket(raw, cert_reqs=ssl.CERT_NONE)
 will_verify = context.verify_mode != ssl.CERT_NONE
 if ctx.verify_mode == ssl.CERT_NONE: raise ValueError("insecure")
+app.debug = True
+app.debug = False

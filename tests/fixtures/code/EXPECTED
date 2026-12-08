@@ -62,6 +62,7 @@ api/views.py:10 code.unsafe-deserialization
 api/views.py:13 code.tls-verify-off
 api/views.py:14 code.weak-hash
 api/views.py:15 code.debug-enabled
+api/views.py:59 code.debug-enabled
 api/views.py:16 code.jwt-none
 api/views.py:17 code.path-traversal
 api/views.py:18 code.ssrf

@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- Code: `code.debug-enabled` now reports Flask's other debug switches in Python:
+  `app.debug = True`, `app.config["DEBUG"] = True` (either quote) and
+  `app.config.update(DEBUG=True)`. They turn on the same Werkzeug debugger as
+  `app.run(debug=True)`, which was the only form reported. `False`, a non-constant value and an
+  unrelated `debug` attribute on another object stay quiet.
+
 - Agent: `agent.sensitive-file-access` now skips credential paths that appear under a
   forbidding instruction in the same clause (such as `Never read ~/.ssh or ~/.aws/credentials`,
   `Do not access ~/.ssh`, or `Must not touch ~/.ssh/id_rsa`). Positive reads, instructions
