@@ -196,5 +196,74 @@ jobs:
       - run: echo "${{ format('{1}', github.run_id, github.head_ref) }}"
       - run: 'echo ${{ format(''it''''s {0}'', github.run_id, github.head_ref) }}'
       - run: 'echo ${{ format(''it''''s {1}'', github.run_id, github.head_ref) }}'
+  strings-over-lines:
+    steps:
+      - run: >-
+          echo ${{ format('branch
+          {0}', github.head_ref) }}
+      - run: >-
+          echo ${{ format('branch
+          {0}', github.run_id, github.head_ref) }}
+      - run: |
+          # ${{ don't }}
+          echo ${{ github.head_ref }} 'a'
+  index-names:
+    steps:
+      - run: echo "${{ format('{0}', github['head_ref']) }}"
+      - run: 'echo ${{ github.event.pull_request[''title''] || 1 }}'
+      - run: echo "${{ github['head_ref_name'] }} ${{ inputs['head_ref'] }}"
+  flow-reader:
+    steps:
+      - uses: actions/github-script@v7
+        with: { script: "return '${{ github.head_ref }}'" }
+      - uses: nick-fields/retry@v3
+        with: { command: 'git push origin ${{ github.head_ref }}', message: '${{ github.head_ref }}' }
+      - { run: "echo
+          ${{ github.head_ref }}" }
+      - { name: "it's", run: 'echo ${{ github.head_ref }}
+          done' }
+      - { run: &cmd 'echo ${{ github.head_ref }}' }
+      - { # don't { stop
+          "env": { run: '${{ github.head_ref }}',
+            script: "${{ github.head_ref }}" },
+          "run": !!str "echo ${{ github.head_ref }}",
+        }
+      - env: { run: '${{ github.head_ref }}' }
+        run: echo "$run"
+      - uses: example/list@v1
+        with:
+          labels: [ci, # don't
+            "${{ github.head_ref }}"]
+          commands: ["echo ${{ github.head_ref }}"]
+      - &quoted "env: { a"
+      - run: echo "${{ github.head_ref }}"
+  trailing-comments:
+    steps:
+      - run:
+          echo ${{ github.head_ref }} # note: the branch
+      - run: | # note: a block
+          echo ${{ github.head_ref }} # note: the branch
+      - env:
+          BRANCH:
+            ${{ github.head_ref }} # run: no
+        run: echo "$BRANCH"
+  quoted-over-lines:
+    steps:
+      - run: "echo a
+          # ${{ github.head_ref }}"
+      - run: 'echo a
+          b' # ${{ github.head_ref }}
+      - run: echo "${{ github.head_ref }}"
+  flow-pairs:
+    steps: [
+      run: "echo ${{ github.head_ref }}",
+      "run": 'echo ${{ github.head_ref }}',
+      env: { run: "${{ github.head_ref }}" },
+      with: { command: "echo ${{ github.head_ref }}" },
+      name: "${{ github.head_ref }}",
+      { env: [run: "${{ github.head_ref }}"], run: "echo ${{ github.run_id }}" },
+      { with: { commands: [name: "a",
+        "echo ${{ github.head_ref }}"] } },
+    ]
 concurrency:
   group: ci-${{ github.head_ref || github.run_id }}

@@ -457,7 +457,7 @@ pub static RULES: &[Rule] = &[
     secret!(
         "secret.anthropic-key",
         Critical,
-        r"\bsk-ant-[A-Za-z0-9_\-]{32,}",
+        r"(?:\\[nrt]|\b)(sk-ant-[A-Za-z0-9_\-]{32,})",
         "An Anthropic API key is written in the file."
     ),
     secret!(

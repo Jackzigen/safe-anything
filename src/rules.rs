@@ -1567,6 +1567,18 @@ mod tests {
     }
 
     #[test]
+    fn only_provider_secrets_are_kept_in_tests() {
+        let rule = |id: &str| all().find(|r| r.id == id).unwrap();
+        for (id, kept) in [
+            ("secret.google-api-key", true),
+            ("secret.hardcoded-password", false),
+        ] {
+            assert_eq!(rule(id).severity, Severity::High, "{id}");
+            assert_eq!(kept_in_tests(rule(id)), kept, "{id}");
+        }
+    }
+
+    #[test]
     fn agent_files_are_never_test_files() {
         for rel in [
             "skills/spec/SKILL.md",

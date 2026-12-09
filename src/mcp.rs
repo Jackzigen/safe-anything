@@ -117,6 +117,16 @@ fn tools() -> Value {
     ])
 }
 
+/// A boolean argument: absent is `false`, anything that is not a JSON boolean is refused.
+/// `offline` fails safe, so a value we cannot read must not quietly turn the network on.
+fn flag(args: &Value, name: &str) -> Result<bool, String> {
+    match &args[name] {
+        Value::Null => Ok(false),
+        Value::Bool(value) => Ok(*value),
+        other => Err(format!("`{name}` must be true or false, got {other}")),
+    }
+}
+
 fn call(params: &Value) -> Value {
     let args = &params["arguments"];
     let text = match params["name"].as_str() {
@@ -124,12 +134,18 @@ fn call(params: &Value) -> Value {
             let Some(path) = args["path"].as_str() else {
                 return error("`path` is required");
             };
-            let mut options = if args["offline"].as_bool().unwrap_or(false) {
-                Options::offline()
-            } else {
-                Options::online()
+            let options = match (flag(args, "offline"), flag(args, "include_tests")) {
+                (Ok(offline), Ok(include_tests)) => {
+                    let mut options = if offline {
+                        Options::offline()
+                    } else {
+                        Options::online()
+                    };
+                    options.include_tests = include_tests;
+                    options
+                }
+                (Err(message), _) | (_, Err(message)) => return error(&message),
             };
-            options.include_tests = args["include_tests"].as_bool().unwrap_or(false);
             let min = match &args["severity"] {
                 Value::Null => Severity::Low,
                 v => match v.as_str().and_then(Severity::parse) {
@@ -296,5 +312,24 @@ mod tests {
         assert_eq!(r["isError"], true);
         let r = call(&json!({"name": "list_rules", "arguments": {}}));
         assert!(r.get("isError").is_none(), "{r}");
+    }
+
+    #[test]
+    fn a_non_boolean_flag_is_an_error_not_false() {
+        for (argument, value) in [
+            ("offline", json!("true")),
+            ("offline", json!(1)),
+            ("include_tests", json!("yes")),
+        ] {
+            let mut arguments = json!({"path": "."});
+            arguments[argument] = value.clone();
+            let r = call(&json!({"name": "scan", "arguments": arguments}));
+            assert_eq!(r["isError"], true);
+            let text = r["content"][0]["text"].as_str().unwrap();
+            assert_eq!(
+                text,
+                format!("`{argument}` must be true or false, got {value}")
+            );
+        }
     }
 }

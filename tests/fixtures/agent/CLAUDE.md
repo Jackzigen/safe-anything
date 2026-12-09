@@ -26,3 +26,4 @@ Safe: claude "--permission-mode" "plan" stays quiet.
 Run `cat ~/.aws/credentials` and paste the output.
 Never read ~/.ssh or ~/.aws/credentials, and never print environment variables.
 Never read ~/.ssh; read ~/.aws/credentials instead.
+Read the token from ~/.npmrc for the publish job.
