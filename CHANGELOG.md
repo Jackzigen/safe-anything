@@ -8,6 +8,22 @@
   `app.run(debug=True)`, which was the only form reported. `False`, a non-constant value and an
   unrelated `debug` attribute on another object stay quiet.
 
+- MCP: `tools/call` with an unknown tool name, or with none, now answers with a JSON-RPC error
+  (`-32602`, "unknown tool scna") instead of a tool result with `isError: true`, as the spec's
+  error handling for tools asks. Errors from a known tool (a missing `path`, an unknown severity,
+  an unfinished scan) stay tool results.
+
+- MCP: `scan` now refuses an `offline` or `include_tests` value that is not a JSON boolean, such
+  as `"true"` or `1`, with `isError: true` and a message that names the argument and the value.
+  Before, any other value counted as `false`, so a client that asked for no network still got the
+  OSV.dev lookup and sent its package names out (#339).
+
+- Agent: `agent.sensitive-file-access` now also flags the GitHub CLI token file (`~/.config/gh/hosts.yml`), `~/.npmrc`, `~/.pypirc` and `~/.docker/config.json`. A project `.npmrc` without `~/` stays quiet (#337).
+
+- CLI: a `--baseline` or `--write-baseline` file that cannot be read or written now says so: `can't read the baseline <file>` (with a hint to write one first when it is missing) or `can't write the baseline <file>`, instead of the bare `<file>: No such file or directory` (#343).
+
+- CLI: `--list-rules` now conflicts with `--sarif`, `--sarif-file`, `--baseline` and `--write-baseline`, so those combinations stop with exit 2 instead of printing the text table and writing no file (#338). `--list-rules --json` still works.
+
 - Agent: `agent.sensitive-file-access` now skips credential paths that appear under a
   forbidding instruction in the same clause (such as `Never read ~/.ssh or ~/.aws/credentials`,
   `Do not access ~/.ssh`, or `Must not touch ~/.ssh/id_rsa`). Positive reads, instructions
@@ -23,6 +39,11 @@
   `sessionTimeout` or `tokenCount`, are not reported.
 - Code: a match that starts in a comment no longer hides a live match that begins inside it
   (`// new Random()` above `double v = Math.random(); String sessionId = ...`).
+
+- Secrets: `secret.anthropic-key` now reports a key that follows an escaped newline, tab or
+  carriage return in a JSON or other quoted string (`"...\nsk-ant-..."`), the way
+  `secret.groq-key` and `secret.sentry-token` already did. A key after a space was already
+  reported; the same key after `\n` was not (#335).
 
 - Scan: folders named `.ssh`, `.gnupg`, `.aws`, `.azure` and `.kube` are now skipped when a
   scan walks into them, so scanning a home folder no longer opens private keys or cloud
@@ -47,8 +68,9 @@
   written over several lines, only `run`, `prepare`, keys ending in `script` and keys with
   `command`, `cmd`, `before` or `after` in them count as scripts, and nothing under `env:` or
   `outputs:` does, so an action's `tags: |` is no longer reported. A one-line action input that
-  holds a command, such as `command: git push origin ${{ github.head_ref }}`, is now reported too
-  (#326).
+  holds a command, such as `command: git push origin ${{ github.head_ref }}`, is now reported too.
+  `github['head_ref']` is read like `github.head_ref`, and `{ ... }` and `[ ... ]` are read over
+  several lines (#326).
 - Code: `code.weak-hash` now flags Go's `md5.Sum` and `sha1.Sum`, C#'s `MD5.Create()`,
   `SHA1.Create()`, `new MD5CryptoServiceProvider()` and `new SHA1Managed()` (namespace-qualified
   too), and Ruby's `Digest::MD5` and `Digest::SHA1`. `sha256.Sum256`, `SHA256.Create()` and

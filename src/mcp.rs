@@ -49,7 +49,16 @@ fn handle(msg: &Value) -> Option<Value> {
         })),
         "ping" => Ok(json!({})),
         "tools/list" => Ok(json!({ "tools": tools() })),
-        "tools/call" => Ok(call(&msg["params"])),
+        "tools/call" => match msg["params"]["name"].as_str() {
+            Some("scan" | "list_rules") => Ok(call(&msg["params"])),
+            _ => Err(json!({
+                "code": -32602,
+                "message": format!(
+                    "unknown tool {}",
+                    msg["params"]["name"].as_str().unwrap_or("(none)")
+                )
+            })),
+        },
         _ => Err(json!({"code": -32601, "message": format!("unknown method {method}")})),
     };
     Some(match reply {
@@ -108,6 +117,16 @@ fn tools() -> Value {
     ])
 }
 
+/// A boolean argument: absent is `false`, anything that is not a JSON boolean is refused.
+/// `offline` fails safe, so a value we cannot read must not quietly turn the network on.
+fn flag(args: &Value, name: &str) -> Result<bool, String> {
+    match &args[name] {
+        Value::Null => Ok(false),
+        Value::Bool(value) => Ok(*value),
+        other => Err(format!("`{name}` must be true or false, got {other}")),
+    }
+}
+
 fn call(params: &Value) -> Value {
     let args = &params["arguments"];
     let text = match params["name"].as_str() {
@@ -115,12 +134,18 @@ fn call(params: &Value) -> Value {
             let Some(path) = args["path"].as_str() else {
                 return error("`path` is required");
             };
-            let mut options = if args["offline"].as_bool().unwrap_or(false) {
-                Options::offline()
-            } else {
-                Options::online()
+            let options = match (flag(args, "offline"), flag(args, "include_tests")) {
+                (Ok(offline), Ok(include_tests)) => {
+                    let mut options = if offline {
+                        Options::offline()
+                    } else {
+                        Options::online()
+                    };
+                    options.include_tests = include_tests;
+                    options
+                }
+                (Err(message), _) | (_, Err(message)) => return error(&message),
             };
-            options.include_tests = args["include_tests"].as_bool().unwrap_or(false);
             let min = match &args["severity"] {
                 Value::Null => Severity::Low,
                 v => match v.as_str().and_then(Severity::parse) {
@@ -255,6 +280,56 @@ mod tests {
             let text = r["content"][0]["text"].as_str().unwrap();
             assert!(text.starts_with("unknown severity"), "{text}");
             assert!(text.contains(&severity.to_string()), "{text}");
+        }
+    }
+
+    #[test]
+    fn an_unknown_tool_name_is_a_jsonrpc_error_not_a_tool_result() {
+        for (params, name) in [
+            (json!({"name": "scna", "arguments": {"path": "."}}), "scna"),
+            (json!({"arguments": {"path": "."}}), "(none)"),
+            (json!({}), "(none)"),
+            (json!({"name": 7}), "(none)"),
+        ] {
+            let r =
+                reply(json!({"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": params}))
+                    .unwrap();
+            assert_eq!(r["id"], 1, "{r}");
+            assert_eq!(r["error"]["code"], -32602, "{r}");
+            assert!(r.get("result").is_none(), "{r}");
+            let message = r["error"]["message"].as_str().unwrap();
+            assert_eq!(message, format!("unknown tool {name}"), "{r}");
+        }
+    }
+
+    #[test]
+    fn errors_from_a_known_tool_stay_tool_results() {
+        let r = call(&json!({"name": "scan", "arguments": {"offline": true}}));
+        assert_eq!(r["isError"], true);
+        let r = call(&json!(
+            {"name": "scan", "arguments": {"path": ".", "offline": true, "severity": "critcal"}}
+        ));
+        assert_eq!(r["isError"], true);
+        let r = call(&json!({"name": "list_rules", "arguments": {}}));
+        assert!(r.get("isError").is_none(), "{r}");
+    }
+
+    #[test]
+    fn a_non_boolean_flag_is_an_error_not_false() {
+        for (argument, value) in [
+            ("offline", json!("true")),
+            ("offline", json!(1)),
+            ("include_tests", json!("yes")),
+        ] {
+            let mut arguments = json!({"path": "."});
+            arguments[argument] = value.clone();
+            let r = call(&json!({"name": "scan", "arguments": arguments}));
+            assert_eq!(r["isError"], true);
+            let text = r["content"][0]["text"].as_str().unwrap();
+            assert_eq!(
+                text,
+                format!("`{argument}` must be true or false, got {value}")
+            );
         }
     }
 }
