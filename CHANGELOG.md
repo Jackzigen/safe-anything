@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Agent: `agent.bypass-permissions` now also reports GitHub Copilot CLI's `--allow-all-tools` and
+  Amp's `--dangerously-allow-all`. A narrow `--allow-tool 'shell(npm test)'` stays quiet (#434 by
+  @JuanMCanchala).
 - Config: `config.tf-open-ingress` now also reports a Google `google_compute_firewall` whose
   `source_ranges` list holds `0.0.0.0/0` or `::/0`, like SSH open to the internet (#420 by
   @jay23606).
