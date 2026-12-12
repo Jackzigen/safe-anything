@@ -411,7 +411,8 @@ pub static RULES: &[Rule] = &[
         "config.docker-secret-env",
         High,
         dockerfile,
-        r#"(?mi)^(?:ENV|ARG)[ \t]+(?:\w+=(?:"[^"\n]*"|'[^'\n]*'|[^\s"'])*(?:[ \t]+|[ \t]*\\\r?\n[ \t]*))*\w*(?:PASSWORD|SECRET|TOKEN|API_?KEY|PRIVATE_KEY)\w*(?:=((?:"[^$"\n][^"\n]*"?|'[^$'\n][^'\n]*'?|[^\s$"'](?:"[^"\n]*"|'[^'\n]*'|[^\s"'])*))|[ \t]+((?:[^\s$"']|["'][^$"'])[^\n]*))"#,
+        // Short names count too: PASSWD anywhere, PASS or PWD as the last part, like DB_PASS (#430).
+        r#"(?mi)^(?:ENV|ARG)[ \t]+(?:\w+=(?:"[^"\n]*"|'[^'\n]*'|[^\s"'])*(?:[ \t]+|[ \t]*\\\r?\n[ \t]*))*(?:\w*(?:PASSWORD|PASSWD|SECRET|TOKEN|API_?KEY|PRIVATE_KEY)\w*|\w+_(?:PASS|PWD))(?:=((?:"[^$"\n][^"\n]*"?|'[^$'\n][^'\n]*'?|[^\s$"'](?:"[^"\n]*"|'[^'\n]*'|[^\s"'])*))|[ \t]+((?:[^\s$"']|["'][^$"'])[^\n]*))"#,
         None,
         "A secret is baked into the image; anyone who pulls it can read it from the layers.",
         "Pass secrets at run time, or use BuildKit secrets (RUN --mount=type=secret)."

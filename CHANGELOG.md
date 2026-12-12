@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Config: `config.docker-secret-env` now also reports `ENV` and `ARG` names with `PASSWD`, or with
+  `PASS` or `PWD` as the last part, like `DB_PASS`, `MYSQL_ROOT_PASSWD` and `ADMIN_PWD`.
+  `PASSENGER_APP_ENV` and a reference like `ENV DB_PASS=$DB_PASS` stay quiet (#430 by @hemanthexe).
 - Agent: `agent.sensitive-file-access` now also reports `~/.vault-token`,
   `~/.terraform.d/credentials.tfrc.json`, `~/.pgpass` and `~/.cargo/credentials.toml` (and the older
   `~/.cargo/credentials` name), in the `~`, `$HOME` and `${HOME}` forms. Project-folder paths and

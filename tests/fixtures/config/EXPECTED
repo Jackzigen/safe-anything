@@ -15,6 +15,7 @@ Dockerfile:1 config.docker-unpinned-image
 Dockerfile:3 config.docker-unpinned-image
 Dockerfile:13 config.docker-unpinned-image
 Dockerfile:4 config.docker-secret-env
+Dockerfile:15 config.docker-secret-env
 Dockerfile:6 config.docker-add-url
 Dockerfile:11 config.docker-add-url
 Dockerfile:7 config.remote-script

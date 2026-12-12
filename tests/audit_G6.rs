@@ -428,6 +428,10 @@ fn a6_13_dockerfile_names_and_secret_env_forms() {
         "    SECRET_KEY=abc\n",
         "ENV EMPTY_TOKEN=\"\"\n",
         "ENV QUOTED_TOKEN=\"$QUOTED_TOKEN\"\n",
+        "ENV DB_PASS=hunter2hunter2\n",
+        "ENV ADMIN_PWD hunter2hunter2\n",
+        "ENV PASSENGER_APP_ENV=production\n",
+        "ENV DB_PASS=$DB_PASS\n",
     );
     let found = scan(&[
         ("Dockerfile", docker),
@@ -438,7 +442,13 @@ fn a6_13_dockerfile_names_and_secret_env_forms() {
     ]);
     assert_eq!(
         only(&found, "docker-secret-env"),
-        ["Dockerfile:4", "Dockerfile:6", "Dockerfile:7"]
+        [
+            "Dockerfile:4",
+            "Dockerfile:6",
+            "Dockerfile:7",
+            "Dockerfile:11",
+            "Dockerfile:12"
+        ]
     );
     assert_eq!(
         only(&found, "docker-unpinned-image"),
