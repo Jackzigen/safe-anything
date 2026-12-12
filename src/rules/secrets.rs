@@ -433,7 +433,7 @@ pub static RULES: &[Rule] = &[
     secret!(
         "secret.discord-webhook",
         High,
-        r"https://(?:discord|discordapp)\.com/api/webhooks/([0-9]{17,20}/[A-Za-z0-9_\-]{60,})",
+        r"https://(?:(?:ptb|canary)\.)?(?:discord|discordapp)\.com/api/(?:v[0-9]+/)?webhooks/([0-9]{17,20}/[A-Za-z0-9_\-]{60,})",
         "A Discord webhook URL is written in the file."
     ),
     secret!(

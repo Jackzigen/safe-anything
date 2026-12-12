@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Secrets: `secret.discord-webhook` now also reports webhook URLs from the PTB and Canary clients
+  (`ptb.discord.com`, `canary.discord.com`) and the versioned API path (`/api/v10/webhooks/`). The
+  id and token are masked the same way, and a short look-alike stays quiet (#414 by @MentalOfCrow).
 - Secrets: `secret.gitlab-token` now also reports GitLab runner authentication tokens (`glrt-`), the
   token a runner registered with the GitLab 16 flow keeps in its `config.toml`. A short value like
   `glrt-short` stays quiet (#413 by @MentalOfCrow).

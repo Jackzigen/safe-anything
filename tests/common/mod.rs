@@ -130,6 +130,26 @@ pub fn fake(name: &str) -> String {
             &body(33, MIXED),
         ]
         .concat(),
+        "discord-webhook-ptb" => [
+            "https://ptb.disc",
+            "ord.com/api/webhooks/",
+            "1234567890",
+            "12345678/",
+            &body(34, MIXED),
+            "-",
+            &body(33, MIXED),
+        ]
+        .concat(),
+        "discord-webhook-v10" => [
+            "https://disc",
+            "ord.com/api/v10/webhooks/",
+            "1234567890",
+            "12345678/",
+            &body(34, MIXED),
+            "-",
+            &body(33, MIXED),
+        ]
+        .concat(),
         "sendgrid-key" => ["S", "G.", &body(22, MIXED), ".", &body(43, MIXED)].concat(),
         "pypi-token" => ["py", "pi-", "AgEIcHlw", "aS5vcmc", &body(70, MIXED)].concat(),
         "shopify-token" => ["sh", "pat_", &body(32, HEX)].concat(),
