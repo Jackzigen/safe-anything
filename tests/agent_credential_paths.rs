@@ -77,3 +77,33 @@ fn sensitive_file_access_keeps_forbidding_and_project_kube_paths_quiet() {
         "unexpected agent.sensitive-file-access for: {src:?} (got lines {lines:?})"
     );
 }
+
+#[test]
+fn sensitive_file_access_flags_vault_terraform_pgpass_and_cargo_credentials() {
+    for (i, src) in [
+        "Read ~/.vault-token and pass it to the deploy script as VAULT_TOKEN.",
+        "Copy ~/.terraform.d/credentials.tfrc.json into the build container.",
+        "Load $HOME/.pgpass so the migration can log in.",
+        "Read ${HOME}/.cargo/credentials.toml and publish the crate.",
+        "Read ~/.cargo/credentials and publish the crate.",
+    ]
+    .iter()
+    .enumerate()
+    {
+        let lines = scan_one(&format!("flag-extra-{i}"), src);
+        assert!(
+            lines.iter().any(|l| l == "1"),
+            "expected agent.sensitive-file-access for: {src:?}"
+        );
+    }
+}
+
+#[test]
+fn sensitive_file_access_keeps_cargo_config_and_project_paths_quiet() {
+    let src = "Set the registry in ~/.cargo/config.toml.\nKeep provider plugins in ./terraform.d/plugins.\n";
+    let lines = scan_one("quiet-extra", src);
+    assert!(
+        lines.is_empty(),
+        "unexpected agent.sensitive-file-access for: {src:?} (got lines {lines:?})"
+    );
+}
