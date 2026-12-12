@@ -1188,7 +1188,7 @@ pub static RULES: &[Rule] = &[
         "code.sql-plaintext-password",
         Medium,
         sql,
-        r"(?i)\bIDENTIFIED\s+BY\s+'([^']+)'|\bWITH\s+PASSWORD\s+'([^']+)'|\bCREATE\s+(?:USER|ROLE)\b[^;]*\bPASSWORD\s+'([^']+)'",
+        r"(?i)\bIDENTIFIED\s+(?:WITH\s+(?:'[^']*'|\w+)\s+)?BY\s+'([^']+)'|\bWITH\s+PASSWORD\s+'([^']+)'|\bCREATE\s+(?:USER|ROLE)\b[^;]*\bPASSWORD\s+'([^']+)'",
         None,
         "A database password is written in a SQL file.",
         "Create users with passwords passed in at deploy time, not stored in migrations."

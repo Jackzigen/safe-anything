@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- SQL: `code.sql-plaintext-password` now also reports `IDENTIFIED WITH <plugin> BY '...'`, with the plugin
+  name quoted or not, like `caching_sha2_password` or `mysql_native_password`. `IDENTIFIED WITH auth_socket`
+  and `AS '...'` LDAP names stay quiet (#445 by @jay23606).
 - Secrets: `secret.discord-webhook` now also reports webhook URLs from the PTB and Canary clients
   (`ptb.discord.com`, `canary.discord.com`) and the versioned API path (`/api/v10/webhooks/`). The
   id and token are masked the same way, and a short look-alike stays quiet (#414 by @MentalOfCrow).
