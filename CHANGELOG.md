@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Secrets: `secret.stripe-live-key` now reports a key right after an escaped newline, tab or
+  carriage return in a quoted string, like `"billing:\nsk_live_..."` in JSON. The `\n` stays out of the
+  reported value (#432 by @hemanthexe).
 - Agent: `agent.bypass-permissions` now also reports GitHub Copilot CLI's `--allow-all-tools` and
   Amp's `--dangerously-allow-all`. A narrow `--allow-tool 'shell(npm test)'` stays quiet (#434 by
   @JuanMCanchala).

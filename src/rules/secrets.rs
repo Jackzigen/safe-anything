@@ -439,7 +439,7 @@ pub static RULES: &[Rule] = &[
     secret!(
         "secret.stripe-live-key",
         Critical,
-        r"\b[sr]k_live_[A-Za-z0-9]{24,}",
+        r"(?:\\[nrt]|\b)([sr]k_live_[A-Za-z0-9]{24,})",
         "A live Stripe secret key is written in the file."
     ),
     secret!(
@@ -1317,6 +1317,18 @@ mod tests {
                 "a",
             ),
             (
+                "secret.stripe-live-key",
+                [
+                    "sk",
+                    "_live_",
+                    &concat!("Q7mZ2xK9", "pL4vR8tN3wB6yH1cF5jD0sG").repeat(2)[..24],
+                ]
+                .concat(),
+                ["sk", "_live_", "short123"].concat(),
+                // A Stripe key has no fixed length, so it has no too-long form to reject.
+                "",
+            ),
+            (
                 "secret.perplexity-key",
                 [
                     "pp",
@@ -1404,11 +1416,14 @@ mod tests {
                     found[0].snippet
                 );
             }
-            for src in [
+            let mut quiet = vec![
                 format!(r#"{{"note":"line\n{short}"}}"#),
                 format!(r#"{{"note":"my{token}"}}"#),
-                format!(r#"{{"note":"line\n{token}{extra}"}}"#),
-            ] {
+            ];
+            if !extra.is_empty() {
+                quiet.push(format!(r#"{{"note":"line\n{token}{extra}"}}"#));
+            }
+            for src in quiet {
                 assert!(hits(&src).is_empty(), "{rule} false positive on {src}");
             }
             // Two adjacent tokens separated by an escaped newline must both be found and redacted
