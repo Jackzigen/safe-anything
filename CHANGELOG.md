@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Secrets: `secret.gitlab-token` now also reports GitLab runner authentication tokens (`glrt-`), the
+  token a runner registered with the GitLab 16 flow keeps in its `config.toml`. A short value like
+  `glrt-short` stays quiet (#413 by @MentalOfCrow).
 - Secrets: `secret.slack-token` now reports a token right after an escaped newline, tab or carriage
   return in a quoted string, like `"alerts:\nxoxb-..."` in JSON. The `\n` stays out of the reported
   value, and `xoxb-short` stays quiet (#442 by @hemanthexe).

@@ -411,7 +411,7 @@ pub static RULES: &[Rule] = &[
     secret!(
         "secret.gitlab-token",
         Critical,
-        r"\b(?:gl(?:pat|dt)-[0-9a-zA-Z_\-]{20,}(?:\.[0-9a-z]{2}\.[0-9a-z]{9})?|glptt-[0-9a-f]{40}\b)",
+        r"\b(?:gl(?:pat|dt|rt)-[0-9a-zA-Z_\-]{20,}(?:\.[0-9a-z]{2}\.[0-9a-z]{9})?|glptt-[0-9a-f]{40}\b)",
         "A GitLab token is written in the file."
     ),
     secret!(
