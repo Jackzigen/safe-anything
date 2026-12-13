@@ -799,11 +799,15 @@ pub static RULES: &[Rule] = &[
         SQLI_MSG,
         SQLI_FIX
     ),
+    // The request value may come first, or inside a `path.join(...)` or `path.resolve(...)`
+    // that is the first argument: both follow `../`, so the path still leaves the folder. The
+    // `[^()]*` keeps to that one call, so a value passed through `path.basename(...)` first, or
+    // a request value in a later argument after the join is closed, does not match.
     rule!(
         "code.path-traversal",
         High,
         js,
-        r"\b(?:sendFile|readFile|readFileSync|createReadStream|download|unlink|unlinkSync)\s*\(\s*req\.(?:query|params|body)",
+        r"\b(?:sendFile|readFile|readFileSync|createReadStream|download|unlink|unlinkSync)\s*\(\s*(?:path\.(?:join|resolve)\s*\([^()]*?)?req\.(?:query|params|body)",
         Some(r"\broot\s*:"),
         "A file path comes straight from the request, so ../ can reach any file on the server (path traversal).",
         "Resolve the path against a fixed base directory and reject results outside it, or map ids to known files."

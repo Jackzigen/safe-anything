@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Code: `code.path-traversal` now also reports a request value inside a `path.join(...)` or
+  `path.resolve(...)` that is the first argument of `sendFile`, `readFile` and the others, like
+  `res.sendFile(path.join(__dirname, req.query.name))`. The `root:` option, a join of fixed parts and
+  a value passed through `path.basename()` stay quiet (#412 by @emreocell).
 - Code: `code.unsafe-deserialization` now also reports Python's `dill.load(s)`, `cloudpickle.load(s)`,
   `jsonpickle.decode` and `pickle.Unpickler(...)`, which run code from the data like `pickle.load`.
   `dill.dumps`, `jsonpickle.encode` and `json.loads` stay quiet (#433 by @emreocell).

@@ -103,6 +103,8 @@ web/app.js:16 code.sql-injection
 web/app.js:17 code.sql-injection
 web/app.js:19 code.sql-injection
 web/app.js:20 code.path-traversal
+web/app.js:106 code.path-traversal
+web/app.js:107 code.path-traversal
 web/app.js:21 code.ssrf
 web/app.js:23 code.tls-verify-off
 web/app.js:24 code.tls-verify-off
