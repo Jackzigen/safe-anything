@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Config: `config.gha-unpinned-action` now also checks composite actions (`action.yml` /
+  `action.yaml`) via `workflow_or_action`. `actions/*` tag refs and local `./path` actions stay
+  quiet (#419 by @x7).
 - Config: `config.docker-socket-mount` now also reports Compose flow-list short volumes such as
   `volumes: ["/var/run/docker.sock:/var/run/docker.sock"]`, quoted or not. Other paths and
   commented-out lines stay quiet (#431 by @x7).

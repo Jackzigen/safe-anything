@@ -456,7 +456,7 @@ pub static RULES: &[Rule] = &[
     rule!(
         "config.gha-unpinned-action",
         Medium,
-        workflow,
+        workflow_or_action,
         r#"(?m)^[ \t]*(?:-[ \t]+)?["']?uses["']?[ \t]*:[ \t]*["']?[\w.\-]+/[\w./\-]+@(?:main|master|dev|develop|HEAD|latest)(?:["'\s]|$)"#,
         None,
         "A third-party action runs from a moving branch, so any push to it runs in your CI with your secrets.",

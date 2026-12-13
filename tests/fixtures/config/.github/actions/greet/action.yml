@@ -10,3 +10,4 @@ runs:
         TITLE: ${{ github.event.issue.title }}
     - run: echo safe # ${{ github.event.issue.title }}
       shell: bash
+    - uses: some-org/tool@main
