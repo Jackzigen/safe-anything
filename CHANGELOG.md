@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- MCP: `scan` refuses an explicit `null` for `offline` or `include_tests` instead of reading it as
+  `false`, so `offline: null` no longer turns the dependency lookup on. A server started with
+  `mcp --offline` still scans offline whatever the flag says (#392 by @Manoj7ar).
 - Config: `config.docker-root-user` now also reports `USER root` / `USER 0` lines with a trailing
   `#` comment (e.g. `USER root # for apt`) (#465 by @x7).
 - Config: `config.gha-unpinned-action` now also checks composite actions (`action.yml` /

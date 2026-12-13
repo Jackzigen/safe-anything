@@ -132,10 +132,10 @@ fn tools(offline: bool) -> Value {
 /// A boolean argument: absent is `false`, anything that is not a JSON boolean is refused.
 /// `offline` fails safe, so a value we cannot read must not quietly turn the network on.
 fn flag(args: &Value, name: &str) -> Result<bool, String> {
-    match &args[name] {
-        Value::Null => Ok(false),
-        Value::Bool(value) => Ok(*value),
-        other => Err(format!("`{name}` must be true or false, got {other}")),
+    match args.get(name) {
+        None => Ok(false),
+        Some(Value::Bool(value)) => Ok(*value),
+        Some(other) => Err(format!("`{name}` must be true or false, got {other}")),
     }
 }
 
@@ -365,6 +365,19 @@ mod tests {
             assert_eq!(
                 text,
                 format!("`{argument}` must be true or false, got {value}")
+            );
+        }
+    }
+
+    #[test]
+    fn a_null_flag_is_an_error_not_an_omitted_flag() {
+        for name in ["offline", "include_tests"] {
+            assert_eq!(flag(&json!({}), name), Ok(false));
+            let mut args = json!({});
+            args[name] = Value::Null;
+            assert_eq!(
+                flag(&args, name),
+                Err(format!("`{name}` must be true or false, got null"))
             );
         }
     }
