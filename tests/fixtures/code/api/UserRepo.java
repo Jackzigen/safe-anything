@@ -17,3 +17,5 @@ Runtime.getRuntime().exec(args, argsEnv);
 Runtime.getRuntime().exec("git status", argsEnv);
 Cipher ecbDefault = Cipher.getInstance("AES");
 Cipher gcm = Cipher.getInstance("AES/GCM/NoPadding");
+MessageDigest lower = MessageDigest.getInstance("md5");
+MessageDigest sha256 = MessageDigest.getInstance("SHA-256");

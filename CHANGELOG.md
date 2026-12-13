@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Code: `code.weak-hash` now reads the algorithm name in `createHash(...)` and
+  `MessageDigest.getInstance(...)` in any case, and takes `sha-1` too, like `createHash("MD5")`,
+  `createHash("sha-1")` and `MessageDigest.getInstance("md5")`. `createHash("sha256")` and
+  `MessageDigest.getInstance("SHA-256")` stay quiet (#411 by @emreocell).
 - Code: `code.weak-cipher` now also reports Java's `Cipher.getInstance("AES")`, which is
   `AES/ECB/PKCS5Padding` by default, and Python `cryptography`'s `modes.ECB()`.
   `Cipher.getInstance("AES/GCM/NoPadding")` and `modes.GCM(iv)` stay quiet (#410 by @emreocell).
