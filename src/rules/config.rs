@@ -580,7 +580,7 @@ pub static RULES: &[Rule] = &[
         "config.weak-tls-version",
         Medium,
         server_conf,
-        r#"(?i)(?:ssl_protocols|SSLProtocol)[^;\n]*\b(?:SSLv[23]|TLSv1|TLSv1\.1)(?:\s|;|$|["'])"#,
+        r#"(?i)(?:ssl_protocols|SSLProtocol)[^;\n]*\b(?:SSLv[23]|TLSv1|TLSv1\.1)(?:\s|;|$|["'])|SSLProtocol[^;\n]*\ball(?:\s|$|["'])"#,
         None,
         "Old TLS or SSL versions are enabled; they have known attacks.",
         "Allow only TLSv1.2 and TLSv1.3."

@@ -353,6 +353,26 @@ fn a6_10_commented_out_tls_versions_are_not_reported() {
 }
 
 #[test]
+fn a6_10_a_plain_sslprotocol_all_is_reported() {
+    let found = scan(&[(
+        "ssl.conf",
+        concat!(
+            "SSLProtocol all\n",
+            "SSLProtocol +all\n",
+            "SSLProtocol \"all\"\n",
+            "SSLProtocol all -SSLv3\n",
+            "SSLProtocol -all +TLSv1.2 +TLSv1.3\n",
+            "SSLProtocol all -SSLv3 -TLSv1 -TLSv1.1\n",
+            "# SSLProtocol all\n",
+        ),
+    )]);
+    assert_eq!(
+        only(&found, "weak-tls-version"),
+        ["ssl.conf:1", "ssl.conf:2", "ssl.conf:3", "ssl.conf:4"]
+    );
+}
+
+#[test]
 fn a6_11_privileged_and_host_access_in_every_yaml_spelling() {
     let yaml = concat!(
         "spec:\n",
