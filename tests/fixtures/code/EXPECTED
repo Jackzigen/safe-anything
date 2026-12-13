@@ -95,6 +95,7 @@ api/views.py:9 code.unsafe-deserialization
 db/migrate.sql:1 code.sql-grant-all
 db/migrate.sql:2 code.sql-plaintext-password
 db/migrate.sql:4 code.sql-plaintext-password
+db/migrate.sql:6 code.sql-plaintext-password
 web/App.tsx:1 code.xss-dangerously-set-inner-html
 web/app.js:1 code.xss-inner-html
 web/app.js:13 code.command-injection

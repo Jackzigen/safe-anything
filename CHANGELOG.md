@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- SQL: `code.sql-plaintext-password` now also reports double-quoted `IDENTIFIED BY "..."` passwords
+  in MySQL/MariaDB migrations (#466 by @x7).
 - Code: `code.eval` now also reports Node.js `global.eval(...)` alongside `window.eval(...)` and
   `globalThis.eval(...)` (#464 by @x7).
 - Code: `code.jwt-none` now matches `"none"` in `algorithms` lists case-insensitively (e.g.
