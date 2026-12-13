@@ -1356,6 +1356,13 @@ pub fn check(file: &FileInfo, src: &str, include_tests: bool) -> Vec<Finding> {
             {
                 continue;
             }
+            // A Java jwt-none method name inside a string or comment parses nothing.
+            if c.rule.id == "code.jwt-none"
+                && code::java_match_masked(file, src, at, &mut java_file)
+            {
+                pos = next_after_start;
+                continue;
+            }
             if matches!(
                 c.rule.id,
                 "code.command-injection" | "code.xss-reflected" | "code.path-traversal"

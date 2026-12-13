@@ -369,3 +369,5 @@ api/bootstrap.php:3 code.debug-enabled
 api/bootstrap.php:4 code.debug-enabled
 api/auth.go:7 code.jwt-none
 api/auth.go:12 code.jwt-none
+api/Tokens.java:3 code.jwt-none
+api/Tokens.java:7 code.jwt-none

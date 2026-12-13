@@ -1050,6 +1050,17 @@ pub static RULES: &[Rule] = &[
         "JWT signatures are not checked, so anyone can forge a token.",
         "Return the real key from the key function and pass jwt.WithValidMethods with the algorithms you sign with."
     ),
+    // Java and Kotlin (jjwt): parsing a JWT with no signature, `parseClaimsJwt` and
+    // `parsePlaintextJwt` before 0.12, `parseUnsecuredClaims` and `parseUnsecuredContent` after.
+    rule!(
+        "code.jwt-none",
+        High,
+        jvm,
+        r"\.\s*(?:parseClaimsJwt|parsePlaintextJwt|parseUnsecuredClaims|parseUnsecuredContent)\s*\(",
+        None,
+        "JWT signatures are not checked, so anyone can forge a token.",
+        "Parse with parseClaimsJws / parseSignedClaims and a verification key, so an unsigned token is refused."
+    ),
     rule!(
         "code.cors-wildcard",
         Low,

@@ -23,6 +23,9 @@
 - Config: `config.weak-tls-version` now reports an Apache `SSLProtocol all` that names no version,
   written plain, as `+all` or quoted, since it turns TLS 1.0 and 1.1 on. `-all +TLSv1.2 +TLSv1.3`,
   `all -SSLv3 -TLSv1 -TLSv1.1` and a commented-out line stay quiet (#444 by @hemanthexe).
+- Code: `code.jwt-none` now also reads jjwt in Java and Kotlin: `parseClaimsJwt`, `parsePlaintextJwt`,
+  `parseUnsecuredClaims` and `parseUnsecuredContent`, which accept a token with no signature.
+  `parseClaimsJws` and `parseSignedClaims` stay quiet (#479 by @cykaan).
 - Code: `code.jwt-none` now also reads Go's golang-jwt: `jwt.UnsafeAllowNoneSignatureType` and
   `jwt.SigningMethodNone`. A key function that returns the real key stays quiet (#478 by @cykaan).
 - Code: `code.debug-enabled` now also reads PHP: `ini_set('display_errors', ...)` set to `1`, `'On'`,
