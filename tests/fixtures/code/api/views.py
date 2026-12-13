@@ -84,3 +84,5 @@ CORS_ALLOW_ALL_ORIGINS = False
 CORS(app, resources={r"/api/(.*)": {"origins": "*"}})
 CORS(create_app(), origins="*")
 CORS(create_app(), origins="https://app.example.com")
+ecb = Cipher(algorithms.AES(key), modes.ECB())
+gcm = Cipher(algorithms.AES(key), modes.GCM(iv))

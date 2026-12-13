@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Code: `code.weak-cipher` now also reports Java's `Cipher.getInstance("AES")`, which is
+  `AES/ECB/PKCS5Padding` by default, and Python `cryptography`'s `modes.ECB()`.
+  `Cipher.getInstance("AES/GCM/NoPadding")` and `modes.GCM(iv)` stay quiet (#410 by @emreocell).
 - Config: `config.weak-tls-version` now reports an Apache `SSLProtocol all` that names no version,
   written plain, as `+all` or quoted, since it turns TLS 1.0 and 1.1 on. `-all +TLSv1.2 +TLSv1.3`,
   `all -SSLv3 -TLSv1 -TLSv1.1` and a commented-out line stay quiet (#444 by @hemanthexe).

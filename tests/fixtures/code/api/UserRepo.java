@@ -15,3 +15,5 @@ new ProcessBuilder("sh", "-c", "echo " + host).start();
 new ProcessBuilder("git", "status").start();
 Runtime.getRuntime().exec(args, argsEnv);
 Runtime.getRuntime().exec("git status", argsEnv);
+Cipher ecbDefault = Cipher.getInstance("AES");
+Cipher gcm = Cipher.getInstance("AES/GCM/NoPadding");
