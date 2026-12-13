@@ -255,7 +255,7 @@ pub static RULES: &[Rule] = &[
         "agent.bypass-permissions",
         High,
         is_agent_file,
-        r#""defaultMode"\s*:\s*"bypassPermissions"|--dangerously-skip-permissions|--dangerously-bypass-approvals-and-sandbox|sandbox_mode\s*=\s*"danger-full-access"|--yolo\b|--allow-all-tools\b|--dangerously-allow-all\b|--approval-mode(?:\s+|=)yolo\b|--permission-mode(?:\s+|=|\s*\\?["']\s*,\s*\\?["']|\s*\\["']|\\?["']\s+|\s*\\\s+)\\?["']?bypassPermissions\b"#,
+        r#""defaultMode"\s*:\s*"bypassPermissions"|--dangerously-skip-permissions|--dangerously-bypass-approvals-and-sandbox|sandbox_mode\s*=\s*["']?danger-full-access\b|(?:--sandbox|(?:^|[\s`"'])-s)(?:\s+|=)["']?danger-full-access\b|--yolo\b|--allow-all-tools\b|--dangerously-allow-all\b|--approval-mode(?:\s+|=)yolo\b|--permission-mode(?:\s+|=|\s*\\?["']\s*,\s*\\?["']|\s*\\["']|\\?["']\s+|\s*\\\s+)\\?["']?bypassPermissions\b"#,
         None,
         "The agent is set to run every action without asking, so one bad instruction can do anything on this machine.",
         "Use the default or an accept-edits mode and allow specific commands instead of skipping all approvals."

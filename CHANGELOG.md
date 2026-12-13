@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Agent: `agent.bypass-permissions` now also reports Codex CLI's `--sandbox danger-full-access`,
+  `-s danger-full-access`, and `sandbox_mode=danger-full-access` (with or without quotes).
+  `--sandbox workspace-write` stays quiet (#443 by @x7).
 - Code: `code.tls-verify-off` now also reports .NET's `ServerCertificateCustomValidationCallback`
   set to a callback that returns `true`, and any use of
   `HttpClientHandler.DangerousAcceptAnyServerCertificateValidator`. A callback that checks the
