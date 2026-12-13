@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Secrets: added `secret.azure-storage-key` (critical) to report Azure Storage account keys
+  (`AccountKey=` followed by 88 base64 characters ending in `==`) in connection strings, masking
+  the key in snippets. The public Azurite emulator key, `UseDevelopmentStorage=true`, and
+  shorter values stay quiet (#415 by @x7).
 - Mobile: `mobile.webview-file-access` now also scans `js`, `jsx`, `ts` and `tsx` files for React
   Native WebView props (`allowFileAccessFromFileURLs={true}`, `allowUniversalAccessFromFileURLs={true}`,
   and the bare JSX prop). `={false}` and plain variable assignments stay quiet (#436 by @x7).

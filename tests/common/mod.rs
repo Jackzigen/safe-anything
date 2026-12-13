@@ -196,6 +196,23 @@ pub fn fake(name: &str) -> String {
         "heroku-no-aa" => ["HR", "KU-", &body(58, MIXED)].concat(),
         "flyio" => ["fo", "1_", &body(42, MIXED), "-"].concat(),
         "flyio-short" => ["fo", "1_", &body(41, MIXED), "-"].concat(),
+        "azure-storage" => [
+            "Account",
+            "Key=",
+            &body(64, MIXED),
+            "/",
+            &body(21, KEY_BODY),
+            "==",
+        ]
+        .concat(),
+        "azurite" => [
+            "Account",
+            "Key=",
+            "Eby8vdM02x",
+            "NOcqFlqUwJPLlmEtlCDXJ1OUz",
+            "FT50uSRZ6IFsuFq2UVErCz4I6tq/K1SZFPTOtr/KBHBeksoGMGw==",
+        ]
+        .concat(),
         other => panic!("no fake value named {other}"),
     }
 }

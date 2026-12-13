@@ -580,6 +580,16 @@ pub static RULES: &[Rule] = &[
         r"\bdapi[0-9a-f]{32}(?:-\d)?\b",
         "A Databricks personal access token is written in the file."
     ),
+    Rule {
+        id: "secret.azure-storage-key",
+        family: Family::Secret,
+        severity: Severity::Critical,
+        files: any_text,
+        pattern: r#"\bAccountKey=([A-Za-z0-9+/]{86}==)(?:[;\s"'`]|$)"#,
+        unless: Some(r"\bAccountKey=Eby8vdM02xNOcqFlqUwJPLlmEtlCDXJ1OUz"),
+        message: "An Azure Storage account key is written in the file.",
+        fix: ROTATE,
+    },
     secret!(
         "secret.twilio-api-key",
         Critical,
