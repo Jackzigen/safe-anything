@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Code: `code.tls-verify-off` now also reports .NET's `ServerCertificateCustomValidationCallback`
+  set to a callback that returns `true`, and any use of
+  `HttpClientHandler.DangerousAcceptAnyServerCertificateValidator`. A callback that checks the
+  `SslPolicyErrors` stays quiet (#409 by @emreocell).
 - Code: `code.path-traversal` now also reports a request value inside a `path.join(...)` or
   `path.resolve(...)` that is the first argument of `sendFile`, `readFile` and the others, like
   `res.sendFile(path.join(__dirname, req.query.name))`. The `root:` option, a join of fixed parts and

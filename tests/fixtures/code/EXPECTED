@@ -253,6 +253,8 @@ api/Users.cs:11 code.weak-hash
 api/Users.cs:12 code.weak-hash
 api/Users.cs:13 code.weak-hash
 api/Users.cs:14 code.weak-hash
+api/Users.cs:15 code.tls-verify-off
+api/Users.cs:16 code.tls-verify-off
 api/handler.go:22 code.weak-hash
 api/handler.go:23 code.weak-hash
 api/handler.go:25 code.weak-hash

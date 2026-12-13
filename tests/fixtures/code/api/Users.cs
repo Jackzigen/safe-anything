@@ -12,3 +12,6 @@ var md5b = new MD5CryptoServiceProvider();
 var h = new SHA1Managed();
 var md5q = new System.Security.Cryptography.MD5CryptoServiceProvider();
 var md5c = MD5.Create ();
+var handler = new HttpClientHandler { ServerCertificateCustomValidationCallback = HttpClientHandler.DangerousAcceptAnyServerCertificateValidator };
+handler.ServerCertificateCustomValidationCallback = (msg, cert, chain, errors) => true;
+handler.ServerCertificateCustomValidationCallback = (msg, cert, chain, errors) => errors == SslPolicyErrors.None;
