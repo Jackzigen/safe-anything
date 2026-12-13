@@ -409,6 +409,17 @@ pub static RULES: &[Rule] = &[
         "Request input is printed into the page without escaping (reflected XSS).",
         "Render HTML with html/template, which escapes values, or escape with html.EscapeString."
     ),
+    // Python: a Django `HttpResponse`, or a Flask `make_response` / `Response`, whose body joins
+    // request input to a literal with `+` or puts it in an f-string.
+    rule!(
+        "code.xss-reflected",
+        Medium,
+        py,
+        r#"\b(?:HttpResponse|make_response|Response)\(\s*(?:['"][^'"\n]*['"]\s*\+\s*|f['"][^'"\n]*\{\s*)request\.(?:GET|POST|args|form|values)\b"#,
+        None,
+        "Request input is printed into the page without escaping (reflected XSS).",
+        "Render the page with a template, which escapes values, or escape with django.utils.html.escape / markupsafe.escape."
+    ),
     rule!(
         "code.xss-raw-html",
         Medium,
