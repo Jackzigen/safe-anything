@@ -381,3 +381,7 @@ api/greet.go:14 code.xss-reflected
 api/greet.py:7 code.xss-reflected
 api/greet.py:11 code.xss-reflected
 api/greet.py:15 code.xss-reflected
+api/download.php:2 code.path-traversal
+api/download.php:3 code.path-traversal
+api/download.php:4 code.path-traversal
+api/download.php:5 code.path-traversal

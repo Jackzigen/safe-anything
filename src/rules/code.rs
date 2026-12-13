@@ -864,6 +864,18 @@ pub static RULES: &[Rule] = &[
         "A file path comes straight from the request, so ../ can reach any file on the server (path traversal).",
         "Resolve the path against a fixed base directory and reject results outside it, or map ids to known files."
     ),
+    // PHP: file functions given request input, alone or after a fixed directory joined with `.`.
+    // `file_get_contents` counts only after such a prefix: a bare request value there is a URL fetch,
+    // which `code.ssrf` reports.
+    rule!(
+        "code.path-traversal",
+        High,
+        php,
+        r#"\b(?:readfile|fopen|file|unlink|file_put_contents|fpassthru|show_source|highlight_file)\s*\(\s*(?:['"][^'"\n]*['"]\s*\.\s*)?\$_(?:GET|POST|REQUEST|COOKIE)\b|\bfile_get_contents\s*\(\s*['"][^'"\n]*['"]\s*\.\s*\$_(?:GET|POST|REQUEST|COOKIE)\b"#,
+        None,
+        "A file path comes straight from the request, so ../ can reach any file on the server (path traversal).",
+        "Pass the name through basename() and check the resolved path (realpath) stays inside the base directory."
+    ),
     rule!(
         "code.ssrf",
         High,
