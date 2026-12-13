@@ -364,3 +364,6 @@ api/crypto.php:9 code.weak-cipher
 api/crypto.php:10 code.weak-cipher
 api/crypto.php:11 code.weak-cipher
 api/crypto.php:12 code.weak-cipher
+api/bootstrap.php:2 code.debug-enabled
+api/bootstrap.php:3 code.debug-enabled
+api/bootstrap.php:4 code.debug-enabled

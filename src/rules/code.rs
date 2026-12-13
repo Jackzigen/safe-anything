@@ -1132,6 +1132,16 @@ pub static RULES: &[Rule] = &[
         "Django DEBUG is on; error pages leak settings and code.",
         "Set DEBUG from the environment and keep it False in production."
     ),
+    // PHP: `ini_set('display_errors', ...)` turned on in code, which shows errors to visitors.
+    rule!(
+        "code.debug-enabled",
+        Medium,
+        php,
+        r#"\bini_set\s*\(\s*['"]display_errors['"]\s*,\s*(?:['"](?i:1|on|true|stdout|stderr)['"]|1|true)\s*\)"#,
+        None,
+        "PHP shows errors to visitors; they leak file paths, queries and code.",
+        "Keep display_errors off outside local development and log errors instead (log_errors)."
+    ),
     rule!(
         "code.template-injection",
         High,

@@ -23,6 +23,9 @@
 - Config: `config.weak-tls-version` now reports an Apache `SSLProtocol all` that names no version,
   written plain, as `+all` or quoted, since it turns TLS 1.0 and 1.1 on. `-all +TLSv1.2 +TLSv1.3`,
   `all -SSLv3 -TLSv1 -TLSv1.1` and a commented-out line stay quiet (#444 by @hemanthexe).
+- Code: `code.debug-enabled` now also reads PHP: `ini_set('display_errors', ...)` set to `1`, `'On'`,
+  `true`, `'stdout'` or `'stderr'`. `'0'`, a value read from the environment and `log_errors` stay
+  quiet (#477 by @cykaan).
 - Code: `code.weak-cipher` now also reads PHP: `openssl_encrypt` and `openssl_decrypt` with a DES, RC2
   or RC4 method or any `-ecb` method, like `'des-ede3-cbc'` or `'aes-128-ecb'`. AES-GCM, AES-CBC and a
   method held in a variable stay quiet. The function name is read in any case, the cipher may be a
