@@ -328,3 +328,7 @@ web/app.js:94 code.xss-reflected
 web/app.js:95 code.xss-reflected
 web/app.js:98 code.xss-reflected
 web/app.js:102 code.xss-reflected
+api/redirect.php:2 code.open-redirect
+api/redirect.php:3 code.open-redirect
+api/redirect.php:4 code.open-redirect
+api/redirect.php:5 code.open-redirect

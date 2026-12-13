@@ -884,6 +884,18 @@ pub static RULES: &[Rule] = &[
         "The redirect target is taken from the request, so a crafted link can send users to any site from your domain (open redirect).",
         "Redirect only to a fixed path or a URL on an allow list; never pass request input straight to redirect."
     ),
+    // PHP sends a redirect with a Location header. The request value has to follow
+    // `Location:` directly (joined with `.` or interpolated), so a fixed host or path in front
+    // of it stays quiet.
+    rule!(
+        "code.open-redirect",
+        Medium,
+        php,
+        r#"\bheader\s*\(\s*(?:(?:'\s*(?i:location)\s*:\s*'|"\s*(?i:location)\s*:\s*")\s*\.\s*|"\s*(?i:location)\s*:\s*\{?)\$_(?:GET|POST|REQUEST|COOKIE)\b"#,
+        None,
+        "The redirect target is taken from the request, so a crafted link can send users to any site from your domain (open redirect).",
+        "Redirect only to a fixed path or a URL on an allow list; never pass request input straight to redirect."
+    ),
     rule!(
         "code.tls-verify-off",
         Medium,
