@@ -1039,6 +1039,17 @@ pub static RULES: &[Rule] = &[
         "JWT signatures are not checked, so anyone can forge a token.",
         "Verify tokens with a fixed list of real algorithms (e.g. RS256 or HS256) and the right key."
     ),
+    // Go (golang-jwt): the `none` algorithm, allowed with `UnsafeAllowNoneSignatureType` or used to
+    // sign with `SigningMethodNone`.
+    rule!(
+        "code.jwt-none",
+        High,
+        go,
+        r"\bjwt\.(?:UnsafeAllowNoneSignatureType|SigningMethodNone)\b",
+        None,
+        "JWT signatures are not checked, so anyone can forge a token.",
+        "Return the real key from the key function and pass jwt.WithValidMethods with the algorithms you sign with."
+    ),
     rule!(
         "code.cors-wildcard",
         Low,
