@@ -390,7 +390,7 @@ pub static RULES: &[Rule] = &[
         "code.xss-raw-html",
         Medium,
         rb,
-        r"\braw\s*\(?\s*@|\.html_safe\b",
+        r"\braw\s*\(?\s*@|\.html_safe\b|<%==\s*\(?\s*@",
         None,
         "A value is marked as safe HTML, so Rails will not escape it (XSS if it holds user input).",
         "Let Rails escape it, or sanitize it with the sanitize helper."
@@ -1542,6 +1542,16 @@ pub(crate) fn rails_redirect_own_host_only(src: &str, matched: &str, end: usize)
         code.push(c);
     }
     RAILS_OWN_HOST_ONLY.is_match(&code)
+}
+
+/// Whether the ERB `<%==` tag at `at` in `src` is only text inside an ERB comment, `<%# ... %>`:
+/// the nearest `<%` before it opens a comment that no `%>` has closed yet.
+pub(crate) fn inside_erb_comment(src: &str, at: usize) -> bool {
+    let before = &src[..at];
+    match before.rfind("<%") {
+        Some(open) => before[open..].starts_with("<%#") && !before[open..].contains("%>"),
+        None => false,
+    }
 }
 
 pub(crate) fn keep_jvm_command_injection(

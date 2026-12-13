@@ -1350,6 +1350,12 @@ pub fn check(file: &FileInfo, src: &str, include_tests: bool) -> Vec<Finding> {
             {
                 continue;
             }
+            if c.rule.id == "code.xss-raw-html"
+                && m.as_str().starts_with("<%==")
+                && code::inside_erb_comment(src, at)
+            {
+                continue;
+            }
             if matches!(
                 c.rule.id,
                 "code.command-injection" | "code.xss-reflected" | "code.path-traversal"

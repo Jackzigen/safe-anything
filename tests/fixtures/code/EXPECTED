@@ -344,3 +344,6 @@ api/redirects_controller.rb:3 code.open-redirect
 api/redirects_controller.rb:7 code.open-redirect
 api/redirects_controller.rb:35 code.open-redirect
 api/redirects_controller.rb:39 code.open-redirect
+api/comments.html.erb:1 code.xss-raw-html
+api/comments.html.erb:4 code.xss-raw-html
+api/comments.html.erb:6 code.xss-raw-html
