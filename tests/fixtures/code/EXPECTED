@@ -385,3 +385,6 @@ api/download.php:2 code.path-traversal
 api/download.php:3 code.path-traversal
 api/download.php:4 code.path-traversal
 api/download.php:5 code.path-traversal
+api/files.go:10 code.path-traversal
+api/files.go:11 code.path-traversal
+api/files.go:12 code.path-traversal

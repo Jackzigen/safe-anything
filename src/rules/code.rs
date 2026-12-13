@@ -876,6 +876,17 @@ pub static RULES: &[Rule] = &[
         "A file path comes straight from the request, so ../ can reach any file on the server (path traversal).",
         "Pass the name through basename() and check the resolved path (realpath) stays inside the base directory."
     ),
+    // Go: `os` file functions and `http.ServeFile` given request input, alone, joined with
+    // `filepath.Join` / `path.Join`, or after a fixed prefix with `+`.
+    rule!(
+        "code.path-traversal",
+        High,
+        go,
+        r#"\b(?:os\.(?:Open|OpenFile|ReadFile|Remove|RemoveAll|Create|WriteFile)\(|ioutil\.ReadFile\(|http\.ServeFile\(\s*\w+\s*,\s*\w+\s*,)\s*(?:(?:filepath|path)\.Join\([^()\n]*|"[^"\n]*"\s*\+\s*)?\w+\.(?:FormValue|PostFormValue|URL\.Query\(\)\.Get|PathValue)\("#,
+        None,
+        "A file path comes straight from the request, so ../ can reach any file on the server (path traversal).",
+        "Resolve the path against a fixed base directory and reject results outside it, or map ids to known files."
+    ),
     rule!(
         "code.ssrf",
         High,
