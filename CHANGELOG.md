@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Mobile: `mobile.webview-file-access` now also scans `js`, `jsx`, `ts` and `tsx` files for React
+  Native WebView props (`allowFileAccessFromFileURLs={true}`, `allowUniversalAccessFromFileURLs={true}`,
+  and the bare JSX prop). `={false}` and plain variable assignments stay quiet (#436 by @x7).
 - Agent: `agent.bypass-permissions` now also reports Codex CLI's `--sandbox danger-full-access`,
   `-s danger-full-access`, and `sandbox_mode=danger-full-access` (with or without quotes).
   `--sandbox workspace-write` stays quiet (#443 by @x7).

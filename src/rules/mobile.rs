@@ -19,6 +19,9 @@ fn net_config(f: &FileInfo) -> bool {
 fn android_code(f: &FileInfo) -> bool {
     f.ext_in(&["java", "kt"])
 }
+fn webview_code(f: &FileInfo) -> bool {
+    f.ext_in(&["java", "kt", "js", "jsx", "ts", "tsx"])
+}
 fn plist(f: &FileInfo) -> bool {
     f.ext == "plist"
 }
@@ -90,8 +93,8 @@ pub static RULES: &[Rule] = &[
     rule!(
         "mobile.webview-file-access",
         High,
-        android_code,
-        r"setAllow(?:Universal|File)AccessFromFileURLs\s*\(\s*true|\ballow(?:Universal|File)AccessFromFileURLs\s*=\s*true\b",
+        webview_code,
+        r"(?m)setAllow(?:Universal|File)AccessFromFileURLs\s*\(\s*true|\ballow(?:Universal|File)AccessFromFileURLs(?:\s*=\s*(?:\{\s*true\s*\}|true\b)|[ \t]*(?:/>|>|$)|[ \t]+[a-zA-Z_])",
         None,
         "A WebView lets file:// pages read other files and origins.",
         "Leave these settings false (the default)."

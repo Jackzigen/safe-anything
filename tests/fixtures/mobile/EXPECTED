@@ -12,5 +12,7 @@ ios/App/Auth.swift:3 mobile.insecure-storage
 ios/App/Info.plist:4 mobile.ios-ats-disabled
 ios/App/Info.plist:10 mobile.ios-ats-disabled
 lib/storage.dart:1 mobile.insecure-storage
+src/WebViewer.tsx:7 mobile.webview-file-access
+src/WebViewer.tsx:8 mobile.webview-file-access
 src/session.ts:1 mobile.insecure-storage
 src/session.ts:2 mobile.insecure-storage

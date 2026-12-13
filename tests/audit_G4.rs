@@ -427,6 +427,16 @@ fn mobile_gaps_are_detected() {
             "mobile.webview-file-access",
         ),
         (
+            "Viewer.tsx",
+            "<WebView allowUniversalAccessFromFileURLs={true} />\n",
+            "mobile.webview-file-access",
+        ),
+        (
+            "Viewer.tsx",
+            "<WebView\n  allowFileAccessFromFileURLs\n/>\n",
+            "mobile.webview-file-access",
+        ),
+        (
             "A.kt",
             "settings.allowUniversalAccessFromFileURLs = true\n",
             "mobile.webview-file-access",
