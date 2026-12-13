@@ -969,6 +969,16 @@ pub static RULES: &[Rule] = &[
         "A weak cipher or ECB mode is used; ECB leaks patterns and DES/RC4 are broken.",
         "Use AES-GCM or ChaCha20-Poly1305 with a random nonce."
     ),
+    // Go: the standard library's DES, triple DES and RC4 (`crypto/des`, `crypto/rc4`).
+    rule!(
+        "code.weak-cipher",
+        Medium,
+        go,
+        r"\b(?:des\s*\.\s*(?:NewCipher|NewTripleDESCipher)|rc4\s*\.\s*NewCipher)\s*\(",
+        None,
+        "A weak cipher or ECB mode is used; ECB leaks patterns and DES/RC4 are broken.",
+        "Use AES-GCM (crypto/cipher.NewGCM) or golang.org/x/crypto/chacha20poly1305."
+    ),
     rule!(
         "code.insecure-cookie",
         Low,

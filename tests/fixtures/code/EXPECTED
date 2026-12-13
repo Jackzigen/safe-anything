@@ -347,3 +347,7 @@ api/redirects_controller.rb:39 code.open-redirect
 api/comments.html.erb:1 code.xss-raw-html
 api/comments.html.erb:4 code.xss-raw-html
 api/comments.html.erb:6 code.xss-raw-html
+api/cipher.go:10 code.weak-cipher
+api/cipher.go:11 code.weak-cipher
+api/cipher.go:12 code.weak-cipher
+api/cipher.go:13 code.weak-cipher

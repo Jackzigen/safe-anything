@@ -23,6 +23,8 @@
 - Config: `config.weak-tls-version` now reports an Apache `SSLProtocol all` that names no version,
   written plain, as `+all` or quoted, since it turns TLS 1.0 and 1.1 on. `-all +TLSv1.2 +TLSv1.3`,
   `all -SSLv3 -TLSv1 -TLSv1.1` and a commented-out line stay quiet (#444 by @hemanthexe).
+- Code: `code.weak-cipher` now also reads Go: `des.NewCipher`, `des.NewTripleDESCipher` and
+  `rc4.NewCipher`. `aes.NewCipher` stays quiet (#474 by @cykaan).
 - Code: `code.xss-raw-html` now also reports ERB's `<%== @value %>`, which prints the value without
   escaping just like `raw(@value)`, also as `<%== (@value) %>`. `<%= @value %>` and the same tag
   written inside an ERB comment (`<%# ... %>`) stay quiet (#473 by @cykaan).
