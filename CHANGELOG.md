@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Config: `config.docker-root-user` now also reports `USER root` / `USER 0` lines with a trailing
+  `#` comment (e.g. `USER root # for apt`) (#465 by @x7).
 - Config: `config.gha-unpinned-action` now also checks composite actions (`action.yml` /
   `action.yaml`) via `workflow_or_action`. `actions/*` tag refs and local `./path` actions stay
   quiet (#419 by @x7).

@@ -430,7 +430,7 @@ pub static RULES: &[Rule] = &[
         "config.docker-root-user",
         Medium,
         dockerfile,
-        r"(?mi)^USER[ \t]+(?:root|0)(?::\S*)?[ \t]*\r?$",
+        r"(?mi)^[ \t]*USER[ \t]+(?:root|0)(?::[^#\s]*)?(?:[ \t]+#[^\r\n]*|[ \t]*)\r?$",
         None,
         "The container runs as root, so a break-out starts with full privileges.",
         "Create an unprivileged user and switch to it with USER."

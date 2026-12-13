@@ -50,6 +50,7 @@ install.ps1:4 config.remote-script
 install.ps1:5 config.remote-script
 install.ps1:6 config.remote-script
 Dockerfile:8 config.docker-root-user
+Dockerfile:16 config.docker-root-user
 docker-compose.yml:3 config.privileged-container
 docker-compose.yml:17 config.k8s-host-access
 docker-compose.yml:20 config.k8s-host-access
