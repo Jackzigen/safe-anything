@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Code: `code.jwt-none` now matches `"none"` in `algorithms` lists case-insensitively (e.g.
+  `["HS256", "NONE"]`), while other algorithms stay quiet (#463 by @x7).
 - Secrets: `secret.google-api-key` and `secret.google-oauth-secret` now also report keys right
   after an escaped newline, tab or carriage return in a quoted string, like `"key:\nAIza..."`,
   keeping the `\n` out of the masked value (#462 by @x7).

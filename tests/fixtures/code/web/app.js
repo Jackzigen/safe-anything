@@ -108,3 +108,4 @@ app.get("/m", (req, res) => fs.readFile(path.resolve("uploads", req.params.file)
 app.get("/n", (req, res) => res.sendFile(path.join(__dirname, "files", "index.html")));
 app.get("/o", (req, res) => res.sendFile(req.query.name, { root: path.join(__dirname, "files") }));
 app.get("/p", (req, res) => res.sendFile(path.join(__dirname, "files", path.basename(req.query.name))));
+jwt.verify(token, key, { algorithms: ["HS256", "NONE"] });

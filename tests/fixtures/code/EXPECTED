@@ -390,3 +390,4 @@ api/files.go:11 code.path-traversal
 api/files.go:12 code.path-traversal
 api/downloads_controller.rb:3 code.path-traversal
 api/downloads_controller.rb:7 code.path-traversal
+web/app.js:111 code.jwt-none
