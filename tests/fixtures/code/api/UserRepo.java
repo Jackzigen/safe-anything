@@ -19,3 +19,5 @@ Cipher ecbDefault = Cipher.getInstance("AES");
 Cipher gcm = Cipher.getInstance("AES/GCM/NoPadding");
 MessageDigest lower = MessageDigest.getInstance("md5");
 MessageDigest sha256 = MessageDigest.getInstance("SHA-256");
+ResponseCookie.from("sid", value).httpOnly(false).build();
+ResponseCookie.from("sid", value).httpOnly(true).secure(true).build();

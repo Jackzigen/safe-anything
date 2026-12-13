@@ -1092,7 +1092,7 @@ pub static RULES: &[Rule] = &[
         "code.insecure-cookie",
         Low,
         java,
-        r"\.\s*(?:setSecure|setHttpOnly)\s*\(\s*false\s*\)",
+        r"\.\s*(?:setSecure|setHttpOnly|secure|httpOnly)\s*\(\s*false\s*\)",
         None,
         "A cookie is set without HttpOnly or Secure, so scripts or plain HTTP can read it.",
         "Call setSecure(true), setHttpOnly(true) and setSameSite before adding the cookie to the response."
