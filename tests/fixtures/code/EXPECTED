@@ -340,3 +340,7 @@ api/Redirects.java:3 code.open-redirect
 api/Redirects.java:7 code.open-redirect
 api/Redirects.java:23 code.open-redirect
 api/Redirects.java:27 code.open-redirect
+api/redirects_controller.rb:3 code.open-redirect
+api/redirects_controller.rb:7 code.open-redirect
+api/redirects_controller.rb:35 code.open-redirect
+api/redirects_controller.rb:39 code.open-redirect

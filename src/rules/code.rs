@@ -921,6 +921,18 @@ pub static RULES: &[Rule] = &[
         "The redirect target is taken from the request, so a crafted link can send users to any site from your domain (open redirect).",
         "Redirect only to a fixed path or a URL on an allow list; never pass request input straight to redirect."
     ),
+    // Rails: `redirect_to params[...]`. With `allow_other_host: false` Rails refuses another host
+    // itself, so that form stays quiet: `rails_redirect_own_host_only` reads the whole call for
+    // it, across lines, outside strings and comments.
+    rule!(
+        "code.open-redirect",
+        Medium,
+        rb,
+        r"\bredirect_to\s*\(?\s*params\s*(?:\[|\.fetch\s*\(|\.require\s*\()",
+        None,
+        "The redirect target is taken from the request, so a crafted link can send users to any site from your domain (open redirect).",
+        "Redirect only to a fixed path or a URL on an allow list; never pass request input straight to redirect."
+    ),
     rule!(
         "code.tls-verify-off",
         Medium,
@@ -1462,6 +1474,76 @@ fn has_shell_list_add(visible: &str, list: &str) -> bool {
 /// Verifies receiver-bound JVM `code.command-injection` matches (`r.exec(...)` and
 /// `args.add("-c")`) against the enclosing scope so findings anchor at the sink line without
 /// cross-variable or cross-method false positives.
+static RAILS_OWN_HOST_ONLY: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r",\s*allow_other_host:\s*false\b").unwrap());
+
+/// Whether the Rails `redirect_to` call whose match is `matched`, ending at `end` in `src`, passes
+/// `allow_other_host: false`. The call is read to its end: on to the next line while a bracket
+/// is open or the line ends with a comma, at most 2048 bytes. Strings and `#` comments are
+/// blanked first, so the option named in a comment or a string does not count.
+pub(crate) fn rails_redirect_own_host_only(src: &str, matched: &str, end: usize) -> bool {
+    let mut depth: i32 = 0;
+    for c in matched.chars() {
+        match c {
+            '(' | '[' | '{' => depth += 1,
+            ')' | ']' | '}' => depth -= 1,
+            _ => {}
+        }
+    }
+    let rest = &src[end..];
+    let cut = (0..=rest.len().min(2048))
+        .rev()
+        .find(|&i| rest.is_char_boundary(i))
+        .unwrap_or(0);
+    let rest = &rest[..cut];
+    let mut code = String::with_capacity(rest.len());
+    let mut quote: Option<char> = None;
+    let mut comment = false;
+    let mut last = ',';
+    let mut chars = rest.chars();
+    while let Some(c) = chars.next() {
+        if c == '\n' {
+            comment = false;
+            if quote.is_none() && depth <= 0 && last != ',' {
+                break;
+            }
+            code.push(' ');
+            continue;
+        }
+        if comment {
+            continue;
+        }
+        if let Some(q) = quote {
+            if c == '\\' {
+                chars.next();
+            } else if c == q {
+                quote = None;
+            }
+            code.push(' ');
+            continue;
+        }
+        match c {
+            '\'' | '"' => {
+                quote = Some(c);
+                code.push(' ');
+                continue;
+            }
+            '#' => {
+                comment = true;
+                continue;
+            }
+            '(' | '[' | '{' => depth += 1,
+            ')' | ']' | '}' => depth -= 1,
+            _ => {}
+        }
+        if !c.is_whitespace() {
+            last = c;
+        }
+        code.push(c);
+    }
+    RAILS_OWN_HOST_ONLY.is_match(&code)
+}
+
 pub(crate) fn keep_jvm_command_injection(
     file: &FileInfo,
     src: &str,

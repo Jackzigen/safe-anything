@@ -1344,6 +1344,12 @@ pub fn check(file: &FileInfo, src: &str, include_tests: bool) -> Vec<Finding> {
                     continue;
                 }
             }
+            if c.rule.id == "code.open-redirect"
+                && file.ext_in(&["rb", "erb", "haml"])
+                && code::rails_redirect_own_host_only(src, m.as_str(), m.end())
+            {
+                continue;
+            }
             if matches!(
                 c.rule.id,
                 "code.command-injection" | "code.xss-reflected" | "code.path-traversal"
