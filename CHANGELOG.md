@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Code: `code.eval` now also reports Node.js `global.eval(...)` alongside `window.eval(...)` and
+  `globalThis.eval(...)` (#464 by @x7).
 - Code: `code.jwt-none` now matches `"none"` in `algorithms` lists case-insensitively (e.g.
   `["HS256", "NONE"]`), while other algorithms stay quiet (#463 by @x7).
 - Secrets: `secret.google-api-key` and `secret.google-oauth-secret` now also report keys right
