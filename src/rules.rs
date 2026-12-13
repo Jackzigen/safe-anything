@@ -1330,6 +1330,20 @@ pub fn check(file: &FileInfo, src: &str, include_tests: bool) -> Vec<Finding> {
             {
                 continue;
             }
+            // A Java open redirect inside a string or comment runs nothing. The Spring form opens
+            // with its own `"redirect:"` literal, so for it the `+` after the literal is checked.
+            if c.rule.id == "code.open-redirect" {
+                let s = m.as_str();
+                let probe = if s.starts_with('"') {
+                    m.start() + s.find('+').unwrap_or(0)
+                } else {
+                    at
+                };
+                if code::java_match_masked(file, src, probe, &mut java_file) {
+                    pos = next_after_start;
+                    continue;
+                }
+            }
             if matches!(
                 c.rule.id,
                 "code.command-injection" | "code.xss-reflected" | "code.path-traversal"

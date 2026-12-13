@@ -908,6 +908,19 @@ pub static RULES: &[Rule] = &[
         "The redirect target is taken from the request, so a crafted link can send users to any site from your domain (open redirect).",
         "Redirect only to a fixed path or a URL on an allow list; never pass request input straight to redirect."
     ),
+    // Java and Kotlin servlets: `response.sendRedirect(request.getParameter(...))`, and a Spring
+    // view name built as `"redirect:" + request.getParameter(...)`. The request may be reached
+    // through fields or getters (`this.request`, `ctx.getRequest()`). In Java a match inside a
+    // string or comment is dropped in `rules.rs`.
+    rule!(
+        "code.open-redirect",
+        Medium,
+        jvm,
+        r#"\.\s*sendRedirect\s*\(\s*\w+(?:\(\s*\))?(?:\s*\.\s*\w+(?:\(\s*\))?)*\s*\.\s*getParameter\s*\(|"redirect:"\s*\+\s*\w+(?:\(\s*\))?(?:\s*\.\s*\w+(?:\(\s*\))?)*\s*\.\s*getParameter\s*\("#,
+        None,
+        "The redirect target is taken from the request, so a crafted link can send users to any site from your domain (open redirect).",
+        "Redirect only to a fixed path or a URL on an allow list; never pass request input straight to redirect."
+    ),
     rule!(
         "code.tls-verify-off",
         Medium,
