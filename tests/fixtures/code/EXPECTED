@@ -375,3 +375,6 @@ api/greet.php:2 code.xss-reflected
 api/greet.php:3 code.xss-reflected
 api/greet.php:4 code.xss-reflected
 api/greet.php:5 code.xss-reflected
+api/greet.go:12 code.xss-reflected
+api/greet.go:13 code.xss-reflected
+api/greet.go:14 code.xss-reflected

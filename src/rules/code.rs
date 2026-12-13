@@ -397,6 +397,18 @@ pub static RULES: &[Rule] = &[
         "Request input is printed into the page without escaping (reflected XSS).",
         "Escape output with htmlspecialchars($value, ENT_QUOTES, 'UTF-8')."
     ),
+    // Go: request input written straight to the response writer with `fmt.Fprint*`,
+    // `io.WriteString` or `w.Write([]byte(...))`. `html/template` escapes, so it is the safe form,
+    // and a value passed through `html.EscapeString` stays quiet.
+    rule!(
+        "code.xss-reflected",
+        Medium,
+        go,
+        r"\b(?:fmt\.Fprint(?:f|ln)?|io\.WriteString)\(\s*(?:w|rw|res|resp|writer)\s*,[^;\n]*?\b\w+\.(?:FormValue|PostFormValue|URL\.Query\(\)\.Get)\(|\b(?:w|rw|res|resp|writer)\.Write\(\s*\[\]byte\(\s*\w+\.(?:FormValue|PostFormValue|URL\.Query\(\)\.Get)\(",
+        Some(r"\b(?:html\.EscapeString|template\.HTMLEscapeString)\("),
+        "Request input is printed into the page without escaping (reflected XSS).",
+        "Render HTML with html/template, which escapes values, or escape with html.EscapeString."
+    ),
     rule!(
         "code.xss-raw-html",
         Medium,
