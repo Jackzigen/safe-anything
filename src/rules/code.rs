@@ -1217,7 +1217,7 @@ pub static RULES: &[Rule] = &[
         "code.debug-enabled",
         Medium,
         django_settings,
-        r"(?m)^\s*DEBUG\s*=\s*True\b",
+        r"(?m)^\s*DEBUG(?:\s*:\s*bool)?\s*=\s*True\b",
         None,
         "Django DEBUG is on; error pages leak settings and code.",
         "Set DEBUG from the environment and keep it False in production."

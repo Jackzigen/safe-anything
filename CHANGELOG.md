@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Code: `code.debug-enabled` now also reports type-annotated `DEBUG: bool = True` in Django
+  `settings.py` files (`DEBUG: bool = False` stays quiet) (#467 by @x7).
 - SQL: `code.sql-plaintext-password` now also reports double-quoted `IDENTIFIED BY "..."` passwords
   in MySQL/MariaDB migrations (#466 by @x7).
 - Code: `code.eval` now also reports Node.js `global.eval(...)` alongside `window.eval(...)` and
