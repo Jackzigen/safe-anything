@@ -332,3 +332,7 @@ api/redirect.php:2 code.open-redirect
 api/redirect.php:3 code.open-redirect
 api/redirect.php:4 code.open-redirect
 api/redirect.php:5 code.open-redirect
+api/redirect.go:6 code.open-redirect
+api/redirect.go:10 code.open-redirect
+api/redirect.go:14 code.open-redirect
+api/redirect.go:30 code.open-redirect
