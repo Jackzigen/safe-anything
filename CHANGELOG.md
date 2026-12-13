@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Code: `code.unsafe-deserialization` now also reports Python's `dill.load(s)`, `cloudpickle.load(s)`,
+  `jsonpickle.decode` and `pickle.Unpickler(...)`, which run code from the data like `pickle.load`.
+  `dill.dumps`, `jsonpickle.encode` and `json.loads` stay quiet (#433 by @emreocell).
 - Code: `code.weak-hash` now reads the algorithm name in `createHash(...)` and
   `MessageDigest.getInstance(...)` in any case, and takes `sha-1` too, like `createHash("MD5")`,
   `createHash("sha-1")` and `MessageDigest.getInstance("md5")`. `createHash("sha256")` and

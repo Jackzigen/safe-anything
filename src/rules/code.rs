@@ -1082,6 +1082,12 @@ pub static RULES: &[Rule] = &[
         "A template is built from request input, so users can run code in the template engine (SSTI).",
         "Render fixed template files and pass user input only as variables."
     ),
+    // `dill` and `cloudpickle` read the pickle format (cloudpickle's `loads` is `pickle.loads`),
+    // `pickle.Unpickler(f).load()` is what `pickle.load` does under the hood, and
+    // `jsonpickle.decode` rebuilds any object the JSON names: all of them run code from the
+    // data. `\bpickle` does not match inside `cloudpickle` or `jsonpickle`, so they are named.
+    // `dumps` and `encode` write data and stay quiet.
+    //
     // Split from yaml.load/load_all below: `unless` is matched against the
     // whole line, so a SafeLoader call on the same line would otherwise hide
     // an unsafe call (e.g. `yaml.unsafe_load(x); yaml.load(y,
@@ -1091,7 +1097,7 @@ pub static RULES: &[Rule] = &[
         "code.unsafe-deserialization",
         High,
         py,
-        r"\bpickle\.loads?\s*\(|\byaml\.unsafe_load\s*\(|\bmarshal\.loads?\s*\(",
+        r"\b(?:pickle|dill|cloudpickle)\.loads?\s*\(|\bpickle\.Unpickler\s*\(|\bjsonpickle\.decode\s*\(|\byaml\.unsafe_load\s*\(|\bmarshal\.loads?\s*\(",
         None,
         DESER_MSG,
         DESER_FIX
