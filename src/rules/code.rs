@@ -887,6 +887,17 @@ pub static RULES: &[Rule] = &[
         "A file path comes straight from the request, so ../ can reach any file on the server (path traversal).",
         "Resolve the path against a fixed base directory and reject results outside it, or map ids to known files."
     ),
+    // Ruby: `send_file`, `File.read` / `open` / `delete` / `readlines` and `IO.read` given
+    // `params[...]`, alone or interpolated into a path string.
+    rule!(
+        "code.path-traversal",
+        High,
+        rb,
+        r#"\b(?:send_file|File\.(?:read|open|delete|readlines|binread)|IO\.read)\s*\(?\s*(?:"[^"\n]*#\{\s*)?params\s*(?:\[|\.fetch\s*\()"#,
+        None,
+        "A file path comes straight from the request, so ../ can reach any file on the server (path traversal).",
+        "Pass the name through File.basename and check the expanded path stays inside the base directory."
+    ),
     rule!(
         "code.ssrf",
         High,

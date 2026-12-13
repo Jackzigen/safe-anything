@@ -23,6 +23,9 @@
 - Config: `config.weak-tls-version` now reports an Apache `SSLProtocol all` that names no version,
   written plain, as `+all` or quoted, since it turns TLS 1.0 and 1.1 on. `-all +TLSv1.2 +TLSv1.3`,
   `all -SSLv3 -TLSv1 -TLSv1.1` and a commented-out line stay quiet (#444 by @hemanthexe).
+- Code: `code.path-traversal` now also reads Ruby: `send_file`, `File.read`, `File.open`, `File.delete`,
+  `File.readlines`, `File.binread` and `IO.read` given `params[...]`, alone or interpolated into the
+  path. `File.basename(params[...])` under a fixed directory and fixed paths stay quiet (#485 by @cykaan).
 - Code: `code.path-traversal` now also reads Go: `os.Open`, `os.ReadFile`, `os.Remove` and the other
   `os` file functions, `ioutil.ReadFile` and `http.ServeFile` given request input, alone, through
   `filepath.Join` / `path.Join`, or after a fixed prefix. `filepath.Base(...)` and fixed paths stay
