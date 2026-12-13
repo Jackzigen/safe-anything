@@ -523,13 +523,13 @@ pub static RULES: &[Rule] = &[
     secret!(
         "secret.google-api-key",
         High,
-        r"\bAIza[0-9A-Za-z_\-]{35}",
+        r"(?:\\[nrt]|\b)(AIza[0-9A-Za-z_\-]{35})",
         "A Google API key is written in the file."
     ),
     secret!(
         "secret.google-oauth-secret",
         High,
-        r"\bGOCSPX-[A-Za-z0-9_\-]{28}(?:[^A-Za-z0-9_\-]|\z)",
+        r"(?:\\[nrt]|\b)(GOCSPX-[A-Za-z0-9_\-]{28})(?:[^A-Za-z0-9_\-]|\z)",
         "A Google OAuth client secret is written in the file."
     ),
     secret!(

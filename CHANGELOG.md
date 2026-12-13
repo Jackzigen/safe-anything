@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Secrets: `secret.google-api-key` and `secret.google-oauth-secret` now also report keys right
+  after an escaped newline, tab or carriage return in a quoted string, like `"key:\nAIza..."`,
+  keeping the `\n` out of the masked value (#462 by @x7).
 - Secrets: added `secret.azure-storage-key` (critical) to report Azure Storage account keys
   (`AccountKey=` followed by 88 base64 characters ending in `==`) in connection strings, masking
   the key in snippets. The public Azurite emulator key, `UseDevelopmentStorage=true`, and
