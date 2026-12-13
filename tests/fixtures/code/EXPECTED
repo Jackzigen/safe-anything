@@ -371,3 +371,7 @@ api/auth.go:7 code.jwt-none
 api/auth.go:12 code.jwt-none
 api/Tokens.java:3 code.jwt-none
 api/Tokens.java:7 code.jwt-none
+api/greet.php:2 code.xss-reflected
+api/greet.php:3 code.xss-reflected
+api/greet.php:4 code.xss-reflected
+api/greet.php:5 code.xss-reflected

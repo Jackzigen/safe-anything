@@ -386,6 +386,17 @@ pub static RULES: &[Rule] = &[
         "Request input is printed into the page without escaping (reflected XSS).",
         "Encode the value for HTML before writing it (OWASP Java Encoder Encode.forHtml, Spring HtmlUtils.htmlEscape), or render it through a template that escapes by default."
     ),
+    // PHP: request input joined into an `echo` or `print` with `.`, or interpolated into a
+    // double-quoted string it prints. A value passed through `htmlspecialchars` first stays quiet.
+    rule!(
+        "code.xss-reflected",
+        Medium,
+        php,
+        r#"\b(?:echo|print)\b[^;\n]*?\.\s*\$_(?:GET|POST|REQUEST|COOKIE)\b|\b(?:echo|print)\s*\(?\s*"[^"\n]*\{?\$_(?:GET|POST|REQUEST|COOKIE)\b"#,
+        None,
+        "Request input is printed into the page without escaping (reflected XSS).",
+        "Escape output with htmlspecialchars($value, ENT_QUOTES, 'UTF-8')."
+    ),
     rule!(
         "code.xss-raw-html",
         Medium,
