@@ -23,6 +23,11 @@
 - Config: `config.weak-tls-version` now reports an Apache `SSLProtocol all` that names no version,
   written plain, as `+all` or quoted, since it turns TLS 1.0 and 1.1 on. `-all +TLSv1.2 +TLSv1.3`,
   `all -SSLv3 -TLSv1 -TLSv1.1` and a commented-out line stay quiet (#444 by @hemanthexe).
+- Code: `code.weak-cipher` now also reads PHP: `openssl_encrypt` and `openssl_decrypt` with a DES, RC2
+  or RC4 method or any `-ecb` method, like `'des-ede3-cbc'` or `'aes-128-ecb'`. AES-GCM, AES-CBC and a
+  method held in a variable stay quiet. The function name is read in any case, the cipher may be a
+  named `cipher_algo:` argument, and a first argument with commas inside a call or a string is read
+  whole (#476 by @cykaan).
 - Code: `code.weak-cipher` now also reads C#: `DES.Create()`, `TripleDES.Create()`, `RC2.Create()`,
   their `CryptoServiceProvider` classes, and `CipherMode.ECB`. `Aes.Create()` with `CipherMode.CBC`
   and `AesGcm` stay quiet (#475 by @cykaan).

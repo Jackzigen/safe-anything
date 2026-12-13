@@ -990,6 +990,18 @@ pub static RULES: &[Rule] = &[
         "A weak cipher or ECB mode is used; ECB leaks patterns and DES/RC4 are broken.",
         "Use AesGcm (or Aes with CBC and an HMAC) with a random nonce or IV."
     ),
+    // PHP: `openssl_encrypt` / `openssl_decrypt` (any case) with a DES, RC2 or RC4 method or any ECB
+    // method, when the method is a literal: the second argument (the first one read as a unit, through
+    // strings and one level of parentheses) or a named `cipher_algo:` argument.
+    rule!(
+        "code.weak-cipher",
+        Medium,
+        php,
+        r#"(?i:\bopenssl_(?:en|de)crypt)\s*\((?:(?:'[^'\n]*'|"[^"\n]*"|[^,;()'"\n]|\([^()\n]*\))*,\s*(?:cipher_algo\s*:\s*)?|\s*cipher_algo\s*:\s*)['"](?i:des[^'"]*|rc[24][^'"]*|[^'"]*-ecb)['"]"#,
+        None,
+        "A weak cipher or ECB mode is used; ECB leaks patterns and DES/RC4 are broken.",
+        "Use aes-256-gcm with a random IV and keep the tag openssl_encrypt returns."
+    ),
     rule!(
         "code.insecure-cookie",
         Low,

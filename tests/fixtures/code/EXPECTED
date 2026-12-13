@@ -356,3 +356,11 @@ api/Crypto.cs:6 code.weak-cipher
 api/Crypto.cs:7 code.weak-cipher
 api/Crypto.cs:9 code.weak-cipher
 api/Crypto.cs:10 code.weak-cipher
+api/crypto.php:2 code.weak-cipher
+api/crypto.php:3 code.weak-cipher
+api/crypto.php:4 code.weak-cipher
+api/crypto.php:5 code.weak-cipher
+api/crypto.php:9 code.weak-cipher
+api/crypto.php:10 code.weak-cipher
+api/crypto.php:11 code.weak-cipher
+api/crypto.php:12 code.weak-cipher
