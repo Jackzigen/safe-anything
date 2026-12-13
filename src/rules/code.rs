@@ -979,6 +979,17 @@ pub static RULES: &[Rule] = &[
         "A weak cipher or ECB mode is used; ECB leaks patterns and DES/RC4 are broken.",
         "Use AES-GCM (crypto/cipher.NewGCM) or golang.org/x/crypto/chacha20poly1305."
     ),
+    // C#: DES, triple DES and RC2 from System.Security.Cryptography (the `Create()` factories and
+    // the older `CryptoServiceProvider` classes), and ECB mode set on any symmetric algorithm.
+    rule!(
+        "code.weak-cipher",
+        Medium,
+        cs,
+        r"\b(?:DES|TripleDES|RC2)\s*\.\s*Create\s*\(|\bnew\s+(?:[\w.]+\.)?(?:DES|TripleDES|RC2)CryptoServiceProvider\s*\(|\bCipherMode\s*\.\s*ECB\b",
+        None,
+        "A weak cipher or ECB mode is used; ECB leaks patterns and DES/RC4 are broken.",
+        "Use AesGcm (or Aes with CBC and an HMAC) with a random nonce or IV."
+    ),
     rule!(
         "code.insecure-cookie",
         Low,

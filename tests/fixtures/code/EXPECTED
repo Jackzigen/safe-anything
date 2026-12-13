@@ -351,3 +351,8 @@ api/cipher.go:10 code.weak-cipher
 api/cipher.go:11 code.weak-cipher
 api/cipher.go:12 code.weak-cipher
 api/cipher.go:13 code.weak-cipher
+api/Crypto.cs:5 code.weak-cipher
+api/Crypto.cs:6 code.weak-cipher
+api/Crypto.cs:7 code.weak-cipher
+api/Crypto.cs:9 code.weak-cipher
+api/Crypto.cs:10 code.weak-cipher
