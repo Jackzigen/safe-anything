@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Config: `config.docker-socket-mount` now also reports Compose flow-list short volumes such as
+  `volumes: ["/var/run/docker.sock:/var/run/docker.sock"]`, quoted or not. Other paths and
+  commented-out lines stay quiet (#431 by @x7).
 - Code: `code.insecure-cookie` in Java now also reports Spring `ResponseCookie` builder calls
   `.httpOnly(false)` and `.secure(false)` alongside `setHttpOnly(false)` and `setSecure(false)`
   (#468 by @x7).
