@@ -577,7 +577,7 @@ pub static RULES: &[Rule] = &[
     secret!(
         "secret.databricks-token",
         Critical,
-        r"\bdapi[0-9a-f]{32}(?:-\d)?\b",
+        r"(?:\\[nrt]|\b)(dapi[0-9a-f]{32}(?:-\d)?)\b",
         "A Databricks personal access token is written in the file."
     ),
     Rule {
@@ -1449,6 +1449,12 @@ mod tests {
                 ["py", "pi-", "simple"].concat(),
                 // A PyPI token body has no fixed length, so it has no too-long form to reject.
                 "",
+            ),
+            (
+                "secret.databricks-token",
+                ["da", "pi", &"a3f91c07d5e284b6".repeat(2)].concat(),
+                ["da", "pi", "123"].concat(),
+                "a",
             ),
             (
                 "secret.openai-key",
