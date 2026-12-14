@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Secrets: `secret.private-key` also reports a PuTTY `.ppk` private key (a `PuTTY-User-Key-File-2:`
+  or `-3:` header followed by `Private-Lines:`), encrypted or not (#602 by @jay23606).
 - MCP: `initialize` answers with a protocol version the server supports (`2025-06-18`,
   `2025-03-26` or `2024-11-05`) instead of echoing back whatever the client sent; an unknown
   or missing version gets `2025-06-18` (#492 by @anhnt256).

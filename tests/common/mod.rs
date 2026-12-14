@@ -105,6 +105,26 @@ pub fn fake(name: &str) -> String {
             &body(48, MIXED),
         ]
         .concat(),
+        // How PuTTY saves a key (.ppk): its own header lines, then the public and
+        // private parts in base64, then a MAC.
+        "putty-key" => [
+            "PuTTY-User-Key-File-3: ssh-ed25519\n",
+            "Encryption: none\n",
+            "Comment: deploy@example\n",
+            "Public-Lines: 2\n",
+            "AAAAC3NzaC1lZDI1NTE5AAAAI",
+            &body(30, KEY_BODY),
+            "\n",
+            &body(8, MIXED),
+            "\n",
+            "Private-Lines: 1\n",
+            "AAAAIH",
+            &body(40, KEY_BODY),
+            "\n",
+            "Private-MAC: ",
+            &body(64, HEX),
+        ]
+        .concat(),
         // How a Google service-account JSON file stores a key: one JSON
         // string, with `\n` escapes instead of line breaks.
         "private-key-json" => [

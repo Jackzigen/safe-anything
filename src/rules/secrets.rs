@@ -667,12 +667,15 @@ pub static RULES: &[Rule] = &[
         // A PEM file has real line breaks, maybe behind a prefix (`  `, `# `, `// `, ` * `) and
         // after header lines (`Proc-Type:`, PGP armor, a blank line). A JSON string (a Google
         // service-account key) has `\n` or `\r\n` escapes instead; there the whole body is on the
-        // line, so all of it is captured for redaction.
+        // line, so all of it is captured for redaction. A PuTTY key (.ppk) has a header line, a few
+        // `Name: value` and base64 lines, then `Private-Lines:` and the base64 of the private part.
         pattern: concat!(
-            r"-----BEGIN (?:(?:RSA|EC|DSA|OPENSSH|PGP|ENCRYPTED) )?PRIVATE KEY(?: BLOCK)?-----[ \t]*(?:",
+            r"(?:-----BEGIN (?:(?:RSA|EC|DSA|OPENSSH|PGP|ENCRYPTED) )?PRIVATE KEY(?: BLOCK)?-----[ \t]*(?:",
             r"(?:\r?\n[ \t#*/>;]*(?:[A-Za-z][A-Za-z-]*:[^\r\n]*)?){1,8}?([A-Za-z0-9+/=]{20,})",
             r#"|(?:(?:\\r)?\\n(?:[A-Za-z][A-Za-z-]*:[^\\"\r\n]*)?){1,8}?"#,
             r"((?:[A-Za-z0-9+/=]|\\/){20,}(?:(?:\\[rn])+(?:[A-Za-z0-9+/=]|\\/)+)*))",
+            r"|PuTTY-User-Key-File-[23]:[^\r\n]*(?:\r?\n[^\r\n]*){0,24}?\r?\nPrivate-Lines:[^\r\n]*\r?\n",
+            r"([A-Za-z0-9+/=]{20,}))",
         ),
         unless: None,
         message: "A private key is stored in the repository.",
