@@ -438,6 +438,19 @@ pub static RULES: &[Rule] = &[
         "Code is evaluated from a string at run time; if any part comes from input, an attacker can run code.",
         "Remove eval. Parse data with JSON.parse / json.loads, or map allowed inputs to functions."
     ),
+    // Ruby: `eval` without parentheses (`eval params[:expr]`) and the string forms of
+    // `instance_eval` / `class_eval` / `module_eval` run a string as code the way `eval(...)`
+    // does. The block forms (`instance_eval { ... }`, `class_eval do ... end`) run no string
+    // and stay quiet, as does `eval(...)` here (the rule above already reports it).
+    rule!(
+        "code.eval",
+        High,
+        rb,
+        r"(?:^|[^\w.$\n])eval[ \t]+[^\s({#]|\b(?:instance|class|module)_eval\s*\(\s*[^)\s]",
+        None,
+        "Code is evaluated from a string at run time; if any part comes from input, an attacker can run code.",
+        "Remove eval. Parse data with JSON.parse / json.loads, or map allowed inputs to functions."
+    ),
     // Node's `vm` module runs a string as JavaScript the way `eval` does, and the Node docs say it
     // is not a security mechanism. `vm.createContext` and `vm.isContext` run no code and stay quiet.
     rule!(

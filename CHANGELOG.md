@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Code: `code.eval` in Ruby now also reports `eval` without parentheses (`eval params[:expr]`)
+  and the string forms of `instance_eval`, `class_eval` and `module_eval`. The block forms
+  (`instance_eval { ... }`, `class_eval do`) stay quiet (#518 by @anhnt256).
 - Config: `config.docker-add-url` now also reports the JSON form, such as
   `ADD ["https://example.com/tool.tar.gz", "/opt/"]`, including a URL after a local
   source. A JSON-form local file, a URL in the destination slot, and a

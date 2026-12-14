@@ -10,3 +10,5 @@ a = YAML.unsafe_load(data); b = YAML.safe_load(other)
 a = YAML.load(data, permitted_classes: [Date])
 q = "SELECT id\nFROM users WHERE id = #{id}"
 msg = "selected\n#{n} files from #{dir}"
+eval params[:expr]
+User.class_eval("def #{params[:name]}; end")

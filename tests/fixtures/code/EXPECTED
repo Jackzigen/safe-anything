@@ -405,3 +405,5 @@ api/downloads_controller.rb:18 code.command-injection
 api/views.py:101 code.path-traversal
 web/app.js:113 code.xss-inner-html
 api/index.php:27 code.unsafe-deserialization
+api/users_controller.rb:13 code.eval
+api/users_controller.rb:14 code.eval
