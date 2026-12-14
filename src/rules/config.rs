@@ -392,7 +392,7 @@ pub static RULES: &[Rule] = &[
         "config.remote-script",
         Medium,
         shell_or_workflow,
-        r#"\b(?i:curl|wget|iwr|irm|invoke-webrequest|invoke-restmethod)\b(?:[^|\n]|\\\r?\n)*?(?:https?://|\$\{?\w)(?:[^|\n]|\\\r?\n)*\|(?:\s|\\\r?\n|#[^\n]*)*(?:sudo\s+(?:(?:-[AbBEeHiKklnPSsVv]*[ugCDhprtTU]|--(?:user|group|chdir|host|prompt|role|type|other-user|close-from|command-timeout))\s+(?:"[^"\n]*"|'[^'\n]*'|[\w.$/~][\w.${}/~-]*)\s+|-[AbBEeHiKklnPSsVv]*[ugCDhprtTU](?:"[^"\n]*"|'[^'\n]*'|[^\s;|&`<>()"']+)\s+|-[AbBEeHiKklnPSsVv]+\s+|--[\w-]+=\S*\s+|--(?:preserve-env|login|shell|non-interactive|background|stdin|set-home|preserve-groups|askpass|bell|reset-timestamp|remove-timestamp)\s+)*(?:--\s+)?)?(?:[\w.$~]*/)*(?:env\s+)?(?:sh|bash|zsh|dash|ksh|python3?|node|(?i:iex|invoke-expression))\b|\b(?:ba|z|da|k)?sh\s+(?:[-+]o\s+[\w-]+\s+|-[A-Za-z]+\s+)*?-[A-Za-z]*c[A-Za-z]*\s+\\?["']?(?:\$\(|`)\s*(?:curl|wget)\b(?:[^()`\n]|\([^()`\n]*\))*?(?:https?://|\$\{?\w)|(?:(?m:^)|[ \t;&|])(?:\.|source|sh|bash|zsh)\s+<\(\s*(?:curl|wget|iwr|irm|invoke-webrequest|invoke-restmethod)\b[^)\n]*(?:https?://|\$\{?\w)|(?i:\b(?:iex|invoke-expression)\s*\(\s*\(*\s*(?:irm|iwr|invoke-restmethod|invoke-webrequest)\b[^)\n]*(?:https?://|\$\{?\w))|(?i:\b(?:iex|invoke-expression)\s*\(\s*\(*[^\n]{0,120}?downloadstring\s*\()"#,
+        r#"\b(?i:curl|wget|iwr|irm|invoke-webrequest|invoke-restmethod)\b(?:[^|\n]|\\\r?\n)*?(?:https?://|\$\{?\w)(?:[^|\n]|\\\r?\n)*\|(?:\s|\\\r?\n|#[^\n]*)*(?:sudo\s+(?:(?:-[AbBEeHiKklnPSsVv]*[ugCDhprtTU]|--(?:user|group|chdir|host|prompt|role|type|other-user|close-from|command-timeout))\s+(?:"[^"\n]*"|'[^'\n]*'|[\w.$/~][\w.${}/~-]*)\s+|-[AbBEeHiKklnPSsVv]*[ugCDhprtTU](?:"[^"\n]*"|'[^'\n]*'|[^\s;|&`<>()"']+)\s+|-[AbBEeHiKklnPSsVv]+\s+|--[\w-]+=\S*\s+|--(?:preserve-env|login|shell|non-interactive|background|stdin|set-home|preserve-groups|askpass|bell|reset-timestamp|remove-timestamp)\s+)*(?:--\s+)?)?(?:[\w.$~]*/)*(?:env\s+)?(?:sh|bash|zsh|dash|ksh|python3?|node|(?i:iex|invoke-expression))\b|(?:\b(?:ba|z|da|k)?sh\s+(?:[-+]o\s+[\w-]+\s+|-[A-Za-z]+\s+)*?-[A-Za-z]*c[A-Za-z]*|\beval)\s+\\?["']?(?:\$\(|`)\s*(?:curl|wget)\b(?:[^()`\n]|\([^()`\n]*\))*?(?:https?://|\$\{?\w)|(?:(?m:^)|[ \t;&|])(?:\.|source|sh|bash|zsh)\s+<\(\s*(?:curl|wget|iwr|irm|invoke-webrequest|invoke-restmethod)\b[^)\n]*(?:https?://|\$\{?\w)|(?i:\b(?:iex|invoke-expression)\s*\(\s*\(*\s*(?:irm|iwr|invoke-restmethod|invoke-webrequest)\b[^)\n]*(?:https?://|\$\{?\w))|(?i:\b(?:iex|invoke-expression)\s*\(\s*\(*[^\n]{0,120}?downloadstring\s*\()"#,
         None,
         "A script is downloaded and piped straight into a shell, with no pinning or checksum.",
         "Download to a file, verify a pinned checksum or signature, then run it; or use a package manager."
@@ -2206,6 +2206,8 @@ mod tests {
             "iex ((New-Object System.Net.WebClient).DownloadString('https://example.com/i.ps1'))",
             "zsh <(curl -fsSL https://example.com/i.sh)",
             "bash <(curl -fsSL \"$URL\")",
+            "eval \"$(curl -fsSL https://example.com/install.sh)\"",
+            "eval \"$(wget -qO- https://example.com/install.sh)\"",
             "curl -fsSL https://example.com/i.sh | sudo -u root /bin/bash",
             "IEX (IWR $env:URL)",
             "iex (irm $url)",
@@ -2226,6 +2228,7 @@ mod tests {
             "irm https://example.com/i.ps1 -OutFile i.ps1",
             "./run.sh <(curl -s https://example.com/a)",
             "diff a.sh <(curl -s https://example.com/a.sh)",
+            "eval \"$(ssh-agent -s)\"",
         ] {
             assert!(!REMOTE_SCRIPT.is_match(quiet), "{quiet}");
         }
@@ -2273,8 +2276,10 @@ mod tests {
                     "curl -fsSL https://x.io/i.sh | sh -s -- \"$#\" # install\n",
                     "sh -c \"$(curl -fsSL https://x.io/i.sh)\" # install\n",
                     "echo it\\'s fine; curl -fsSL https://x.io/i.sh | sh\n",
+                    "# eval \"$(curl https://x.io/i.sh)\"\n",
+                    "eval \"$(curl https://x.io/i.sh)\"\n",
                 ),
-                vec![4, 8, 9, 10, 11, 12, 13, 15, 17, 20, 21, 22, 25, 26, 27],
+                vec![4, 8, 9, 10, 11, 12, 13, 15, 17, 20, 21, 22, 25, 26, 27, 29],
             ),
             (
                 "i.ps1",

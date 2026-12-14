@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Config: `config.remote-script` now also reports `eval "$(curl ...)"` and `eval "$(wget ...)"`,
+  like `agent.remote-script` already did. `eval "$(ssh-agent -s)"` and commented-out lines stay quiet
+  (#501 by @luciertanner).
 - Mobile: `mobile.ios-ats-disabled` now also reads Expo's `app.json`, `app.config.js` and
   `app.config.ts`, and reports `NSAllowsArbitraryLoads` (and the `InWebContent` / `ForMedia` forms)
   set to `true` under `ios.infoPlist`. `false` stays quiet (#499 by @luciertanner).
