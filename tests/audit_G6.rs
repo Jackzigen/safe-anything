@@ -382,6 +382,30 @@ fn a6_10_a_plain_sslprotocol_all_is_reported() {
 }
 
 #[test]
+fn a6_12_nginx_image_templates_are_read_like_conf_files() {
+    let conf = concat!(
+        "server {\n",
+        "    listen 443 ssl;\n",
+        "    server_name ${NGINX_HOST};\n",
+        "    ssl_protocols TLSv1 TLSv1.1 TLSv1.2;\n",
+        "    location /files { autoindex on; }\n",
+        "}\n",
+    );
+    let found = scan(&[
+        ("templates/default.conf.template", conf),
+        ("templates/email.html.template", conf),
+    ]);
+    assert_eq!(
+        only(&found, "weak-tls-version"),
+        ["templates/default.conf.template:4"]
+    );
+    assert_eq!(
+        only(&found, "nginx-autoindex"),
+        ["templates/default.conf.template:5"]
+    );
+}
+
+#[test]
 fn a6_11_privileged_and_host_access_in_every_yaml_spelling() {
     let yaml = concat!(
         "spec:\n",

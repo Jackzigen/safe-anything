@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Config: `config.nginx-autoindex` and `config.weak-tls-version` now also read nginx image templates
+  named `*.conf.template` (such as `templates/default.conf.template`). Other `.template` files stay
+  unread (#505 by @luciertanner).
 - Config: `config.weak-tls-version` now also reads Apache `SSLProxyProtocol`, so
   `SSLProxyProtocol all -SSLv3` is reported. `SSLProxyProtocol -all +TLSv1.2 +TLSv1.3` and
   commented-out lines stay quiet (#504 by @luciertanner).

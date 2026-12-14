@@ -368,8 +368,13 @@ fn yaml(f: &FileInfo) -> bool {
 fn terraform(f: &FileInfo) -> bool {
     f.ext_in(&["tf", "hcl"])
 }
+/// The official nginx image fills in `templates/*.conf.template` and writes `conf.d/*.conf` at start.
 fn server_conf(f: &FileInfo) -> bool {
-    f.ext == "conf" || f.name == "nginx.conf" || f.name == "httpd.conf" || f.name == ".htaccess"
+    f.ext == "conf"
+        || f.name == "nginx.conf"
+        || f.name == "httpd.conf"
+        || f.name == ".htaccess"
+        || f.name.ends_with(".conf.template")
 }
 
 macro_rules! rule {
@@ -1951,6 +1956,26 @@ mod tests {
         assert_eq!(roots("FROM a\nUSER root:root\nFROM b\nUSER 0\n"), [2, 4]);
         assert_eq!(roots("FROM a\nUSER app:root\n"), Vec::<usize>::new());
         assert_eq!(roots("USER root\n"), [1]);
+    }
+
+    #[test]
+    fn server_conf_names() {
+        for (name, want) in [
+            ("default.conf", true),
+            ("nginx.conf", true),
+            ("httpd.conf", true),
+            (".htaccess", true),
+            ("templates/default.conf.template", true),
+            ("default.conf.template", true),
+            ("Default.Conf.Template", true),
+            ("email.html.template", false),
+            ("default.template", false),
+            ("default.conf.template.bak", false),
+            ("default.conf.tmpl", false),
+            ("conf.template", false),
+        ] {
+            assert_eq!(server_conf(&FileInfo::new(name)), want, "{name}");
+        }
     }
 
     #[test]
