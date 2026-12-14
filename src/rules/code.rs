@@ -593,6 +593,18 @@ pub static RULES: &[Rule] = &[
         CMD_MSG,
         CMD_FIX
     ),
+    // C#: `Process.Start` and `ProcessStartInfo` with a shell (`cmd.exe /c`, `sh -c`,
+    // PowerShell) and arguments built by `+` or an interpolated string run whatever the value
+    // holds as a command line.
+    rule!(
+        "code.command-injection",
+        High,
+        cs,
+        r#"(?:\bProcess\.Start|\bnew\s+(?:System\.Diagnostics\.)?ProcessStartInfo)\s*\(\s*@?"(?i:cmd|cmd\.exe|sh|bash|/bin/sh|/bin/bash|powershell|powershell\.exe|pwsh)"\s*,\s*(?:\$@?"(?:[^"\\\n]|\\.)*?\{|@?"(?:[^"\\\n]|\\.)*"\s*\+)"#,
+        None,
+        CMD_MSG,
+        CMD_FIX
+    ),
     rule!(
         "code.sql-injection",
         High,
