@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- CLI: `--list-rules` now refuses an unknown `--fail-on` value with the same
+  `unknown --fail-on` error and exit 2 a scan gets, instead of listing the rules;
+  a valid value still lists them (#592).
 - MCP: `initialize` answers with a protocol version the server supports (`2025-06-18`,
   `2025-03-26` or `2024-11-05`) instead of echoing back whatever the client sent; an unknown
   or missing version gets `2025-06-18` (#492 by @anhnt256).

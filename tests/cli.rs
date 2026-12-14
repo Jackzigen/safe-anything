@@ -290,6 +290,24 @@ fn list_rules_rejects_report_output_flags() {
 }
 
 #[test]
+fn list_rules_rejects_an_unknown_fail_on_value() {
+    let out = Command::new(env!("CARGO_BIN_EXE_safe-anything"))
+        .args(["--list-rules", "--fail-on", "bogus"])
+        .env("NO_COLOR", "1")
+        .output()
+        .unwrap();
+    let error = String::from_utf8_lossy(&out.stderr).into_owned();
+    assert_eq!(out.status.code(), Some(2), "{error}");
+    let stdout = String::from_utf8_lossy(&out.stdout).into_owned();
+    assert_eq!(stdout, "", "stdout must stay empty: {stdout}");
+    assert!(error.contains("unknown --fail-on"), "{error}");
+    // A valid value still lists the rules and exits 0.
+    let (code, rules) = run(&["--list-rules", "--fail-on", "never"]);
+    assert_eq!(code, 0);
+    assert!(rules.contains("code.debug-enabled"), "{rules}");
+}
+
+#[test]
 fn list_rules_respects_severity_in_json() {
     let (_, out) = run(&["--list-rules", "--json", "--severity", "high"]);
     let rules: serde_json::Value = serde_json::from_str(&out).expect("valid JSON");

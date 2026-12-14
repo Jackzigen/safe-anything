@@ -381,6 +381,16 @@ fn main() -> ExitCode {
             }
         };
     }
+    let fail_on = match cli.fail_on.as_str() {
+        "never" => None,
+        s => match Severity::parse(s) {
+            Some(s) => Some(s),
+            None => {
+                eprintln!("error: unknown --fail-on `{s}` (low, medium, high, critical, never)");
+                return ExitCode::from(2);
+            }
+        },
+    };
     if cli.list_rules {
         let rules: Vec<_> = safe_anything::rules()
             .into_iter()
@@ -408,16 +418,6 @@ fn main() -> ExitCode {
             }
         };
     }
-    let fail_on = match cli.fail_on.as_str() {
-        "never" => None,
-        s => match Severity::parse(s) {
-            Some(s) => Some(s),
-            None => {
-                eprintln!("error: unknown --fail-on `{s}` (low, medium, high, critical, never)");
-                return ExitCode::from(2);
-            }
-        },
-    };
     let mut baseline = match cli.baseline.as_deref().map(load_baseline).transpose() {
         Ok(b) => b,
         Err(e) => {
