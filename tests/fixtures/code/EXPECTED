@@ -428,3 +428,5 @@ api/random_tokens.rb:1 code.insecure-random
 api/random_tokens.rb:2 code.insecure-random
 api/random_tokens.rb:3 code.insecure-random
 api/random_tokens.rb:4 code.insecure-random
+api/RandomTokens.cs:1 code.insecure-random
+api/RandomTokens.cs:3 code.insecure-random

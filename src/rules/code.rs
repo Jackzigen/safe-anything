@@ -1270,6 +1270,19 @@ pub static RULES: &[Rule] = &[
         "A secret value is made with a non-cryptographic random generator, which can be predicted.",
         "Use java.security.SecureRandom for tokens, keys and session values."
     ),
+    // C#: `System.Random` (and `Random.Shared`) is not made for secrets either; as in Java the
+    // value is often made on one line and named on the next, so a secret-like name assigned within
+    // the next 200 characters counts, or one assigned on the same line. `RandomNumberGenerator` is
+    // the safe one.
+    rule!(
+        "code.insecure-random",
+        Medium,
+        cs,
+        r"(?:\bnew\s+(?:System\.)?Random\s*\([^)]*\)|\bRandom\.Shared\b)[\s\S]{0,200}?(?:(?:\b|_)(?i:token|secret|password|passwd|nonce|salt|session|otp|csrf|api_?key)|[a-z](?:Token|Secret|Password|Nonce|Salt|Session|Otp|Key|Csrf))\w*\s*=[^=>]|(?:(?:\b|_)(?i:token|secret|password|passwd|nonce|salt|session|otp|csrf|api_?key)|[a-z](?:Token|Secret|Password|Nonce|Salt|Session|Otp|Key|Csrf))\w*\s*=[^=>;\n][^;\n]*(?:\bnew\s+(?:System\.)?Random\s*\(|\bRandom\.Shared\b)",
+        None,
+        "A secret value is made with a non-cryptographic random generator, which can be predicted.",
+        "Use System.Security.Cryptography.RandomNumberGenerator for tokens, keys and session values."
+    ),
     rule!(
         "code.debug-enabled",
         Medium,

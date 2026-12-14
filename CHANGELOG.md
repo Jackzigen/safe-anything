@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Code: `code.insecure-random` now also reports C#'s `new Random()` and `Random.Shared` when a
+  secret-like name (token, session, key, otp...) follows within 200 characters, as for Java.
+  `RandomNumberGenerator` stays quiet (#610 by @cykaan).
 - Code: `code.insecure-random` now also reports Ruby's `rand`, `Kernel.rand`, `Random.rand` and
   `Random.new` when the value gets a secret-like name (`reset_token = rand(36**8).to_s(36)`).
   `SecureRandom` stays quiet (#609 by @cykaan).
