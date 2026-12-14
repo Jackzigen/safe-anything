@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Secrets: `secret.postman-api-key` now also reports a Postman API key right after an escaped `\n`, `\r`
+  or `\t` in a quoted string, like the other provider rules (#590 by @cykaan).
 - Secrets: `secret.twilio-api-key` now also reports a Twilio API key right after an escaped `\n`, `\r`
   or `\t` in a quoted string, like the other provider rules (#589 by @cykaan).
 - Config: `config.privileged-container` also reports a GitHub Actions `options: --privileged` on a

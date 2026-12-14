@@ -612,7 +612,7 @@ pub static RULES: &[Rule] = &[
     secret!(
         "secret.postman-api-key",
         Critical,
-        r"\bPMAK-[0-9a-fA-F]{24}-[0-9a-fA-F]{34}\b",
+        r"(?:\\[nrt]|\b)(PMAK-[0-9a-fA-F]{24}-[0-9a-fA-F]{34})\b",
         "A Postman API key is written in the file."
     ),
     secret!(
@@ -1458,6 +1458,19 @@ mod tests {
                 "secret.twilio-api-key",
                 ["S", "K", &"a3f91c07d5e284b6".repeat(2)].concat(),
                 ["S", "K", "0123abcd"].concat(),
+                "a",
+            ),
+            (
+                "secret.postman-api-key",
+                [
+                    "PM",
+                    "AK-",
+                    &"a3f91c07d5e284b6".repeat(2)[..24],
+                    "-",
+                    &"a3f91c07d5e284b6".repeat(3)[..34],
+                ]
+                .concat(),
+                ["PM", "AK-", "0123abcd"].concat(),
                 "a",
             ),
             (
