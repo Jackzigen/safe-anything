@@ -648,7 +648,7 @@ pub static RULES: &[Rule] = &[
     secret!(
         "secret.doppler-token",
         Critical,
-        r"\bdp\.pt\.[A-Za-z0-9]{43}\b",
+        r"(?:\\[nrt]|\b)(dp\.pt\.[A-Za-z0-9]{43})\b",
         "A Doppler personal token is written in the file."
     ),
     secret!(
@@ -1471,6 +1471,17 @@ mod tests {
                 ]
                 .concat(),
                 ["PM", "AK-", "0123abcd"].concat(),
+                "a",
+            ),
+            (
+                "secret.doppler-token",
+                [
+                    "dp",
+                    ".pt.",
+                    &concat!("Q7mZ2xK9", "pL4vR8tN3wB6yH1cF5jD0sG").repeat(2)[..43],
+                ]
+                .concat(),
+                ["dp", ".pt.", "short123"].concat(),
                 "a",
             ),
             (

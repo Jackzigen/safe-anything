@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Secrets: `secret.doppler-token` now also reports a Doppler personal token right after an escaped `\n`, `\r`
+  or `\t` in a quoted string, like the other provider rules (#591 by @cykaan).
 - Secrets: `secret.postman-api-key` now also reports a Postman API key right after an escaped `\n`, `\r`
   or `\t` in a quoted string, like the other provider rules (#590 by @cykaan).
 - Secrets: `secret.twilio-api-key` now also reports a Twilio API key right after an escaped `\n`, `\r`
