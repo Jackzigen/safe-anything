@@ -437,3 +437,6 @@ api/random_tokens.go:9 code.insecure-random
 api/Shell.cs:1 code.command-injection
 api/Shell.cs:2 code.command-injection
 api/Shell.cs:3 code.command-injection
+api/shell.php:2 code.command-injection
+api/shell.php:3 code.command-injection
+api/shell.php:4 code.command-injection
