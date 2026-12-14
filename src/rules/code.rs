@@ -1283,6 +1283,20 @@ pub static RULES: &[Rule] = &[
         "A secret value is made with a non-cryptographic random generator, which can be predicted.",
         "Use System.Security.Cryptography.RandomNumberGenerator for tokens, keys and session values."
     ),
+    // Go: the `math/rand` helpers (`rand.Intn`, `rand.Int63`, `rand.Uint64`, v2's `rand.IntN`...)
+    // are not made for secrets (`resetToken := rand.Intn(1000000)`). `crypto/rand` has only
+    // `Int`, `Read`, `Prime` and `Text`, so those names are left out.
+    rule!(
+        "code.insecure-random",
+        Medium,
+        go,
+        r#"(?:(?:\b|_)(?i:token|secret|password|nonce|salt|session|otp|api_?key)|[a-z](?:Token|Secret|Password|Nonce|Salt|Session|Otp|Key))\w*\s*(?:[:=]|\b(?:string|int|int64|uint64)\s*=)[^\n]*\brand\.(?:Intn|IntN|Int31n?|Int32N?|Int63n?|Int64N?|Uint32|Uint64|UintN|Float32|Float64|Perm|N)\s*\("#,
+        Some(
+            r#"^\w*?(?:_(?i:count|len|length|size|timeout|delay|ttl|interval|retries|attempts|limit|index|idx|expiry|expires|lifetime|duration|seconds|secs|minutes|hours|days)|[a-z](?:Count|Len|Length|Size|Timeout|Delay|Ttl|TTL|Interval|Retries|Attempts|Limit|Index|Idx|Expiry|Expires|Lifetime|Duration|Seconds|Secs|Minutes|Hours|Days))\s*[:=]"#
+        ),
+        "A secret value is made with a non-cryptographic random generator, which can be predicted.",
+        "Use crypto/rand (rand.Read, rand.Text) for tokens, keys and session values."
+    ),
     rule!(
         "code.debug-enabled",
         Medium,

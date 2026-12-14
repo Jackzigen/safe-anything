@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Code: `code.insecure-random` now also reports Go's `math/rand` helpers (`rand.Intn`,
+  `rand.Int63`, `rand.Uint64`, v2's `rand.IntN`...) when the value gets a secret-like name
+  (`resetToken := rand.Intn(1000000)`). `crypto/rand` stays quiet (#611 by @cykaan).
 - Code: `code.insecure-random` now also reports C#'s `new Random()` and `Random.Shared` when a
   secret-like name (token, session, key, otp...) follows within 200 characters, as for Java.
   `RandomNumberGenerator` stays quiet (#610 by @cykaan).
