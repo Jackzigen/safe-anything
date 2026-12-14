@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Code: `code.sql-grant-all` now also reports PostgreSQL roles made superusers with `CREATE|ALTER
+  USER|ROLE ... SUPERUSER`. `NOSUPERUSER` stays quiet (#495 by @luciertanner).
 - Agent: `agent.sensitive-file-access` now also reports `.ssh` under a home folder written
   out in full (`/root/.ssh`, `/home/<name>/.ssh`, `/Users/<name>/.ssh`,
   `%USERPROFILE%\.ssh`). A project path such as `tests/fixtures/.ssh/config` stays
