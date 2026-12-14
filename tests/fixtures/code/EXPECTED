@@ -448,3 +448,7 @@ api/tls_clients.py:4 code.tls-verify-off
 api/tls_clients.py:5 code.tls-verify-off
 api/tls_clients.py:6 code.tls-verify-off
 api/tls_clients.py:7 code.tls-verify-off
+api/Cookies.cs:1 code.insecure-cookie
+api/Cookies.cs:2 code.insecure-cookie
+api/Cookies.cs:3 code.insecure-cookie
+api/Cookies.cs:4 code.insecure-cookie

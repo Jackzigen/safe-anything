@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Code: `code.insecure-cookie` now also reports C#'s `HttpOnly = false`, `Secure = false` on a
+  cookie (`new CookieOptions { Secure = false }`) and `CookieSecurePolicy.None` (#616 by @cykaan).
 - Code: `code.tls-verify-off` now also reports aiohttp's `ssl=False` on a request or a
   `TCPConnector` (and the older `verify_ssl=False`) and urllib3's `cert_reqs="CERT_NONE"`. A
   bare `ssl=False` elsewhere, such as a database driver's, stays quiet (#615 by @cykaan).

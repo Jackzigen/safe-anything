@@ -1182,6 +1182,18 @@ pub static RULES: &[Rule] = &[
         "A cookie is set without HttpOnly or Secure, so scripts or plain HTTP can read it.",
         "Set Secure: true and HttpOnly: true (and SameSite) on session cookies."
     ),
+    // C#: ASP.NET Core `CookieOptions` / `HttpCookie` with `HttpOnly = false` or
+    // `Secure = false`, and `CookieSecurePolicy.None`. `Secure = false` counts only after a
+    // cookie on the same line, so another object's `Secure` stays quiet.
+    rule!(
+        "code.insecure-cookie",
+        Low,
+        cs,
+        r"\bHttpOnly\s*=\s*false\b|(?i:cookie)[^;\n]{0,200}?\bSecure\s*=\s*false\b|\bCookieSecurePolicy\.None\b",
+        None,
+        "A cookie is set without HttpOnly or Secure, so scripts or plain HTTP can read it.",
+        "Set HttpOnly = true and Secure = true (and SameSite) on session cookies."
+    ),
     rule!(
         "code.jwt-none",
         High,
