@@ -243,6 +243,8 @@ api/main.rs:7 code.sql-injection
 api/main.rs:8 code.sql-injection
 api/main.rs:12 code.tls-verify-off
 api/main.rs:13 code.tls-verify-off
+api/main.rs:15 code.weak-hash
+api/main.rs:16 code.weak-hash
 api/tls.rb:1 code.tls-verify-off
 api/tls.rb:3 code.tls-verify-off
 api/tls.rb:4 code.tls-verify-off

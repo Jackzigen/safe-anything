@@ -1028,6 +1028,17 @@ pub static RULES: &[Rule] = &[
         "MD5 and SHA-1 are broken for security use (collisions; too fast for passwords).",
         "Use SHA-256 or better for integrity, and bcrypt, scrypt or Argon2 for passwords. Ignore if this is a non-security checksum."
     ),
+    // Rust: the `md5` crate's one-shot `md5::compute` and the RustCrypto `Md5` / `Sha1`
+    // types. `Sha256::digest` and the `use` lines stay quiet.
+    rule!(
+        "code.weak-hash",
+        Low,
+        rust,
+        r"\bmd5\s*::\s*compute\s*\(|\b(?:Md5|Sha1)\s*::\s*(?:new|digest)\s*\(",
+        None,
+        "MD5 and SHA-1 are broken for security use (collisions; too fast for passwords).",
+        "Use SHA-256 or better for integrity, and bcrypt, scrypt or Argon2 for passwords. Ignore if this is a non-security checksum."
+    ),
     rule!(
         "code.weak-cipher",
         Medium,

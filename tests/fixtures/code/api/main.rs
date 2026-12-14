@@ -12,3 +12,6 @@ let msg = query(&format!("selected {} rows", n));
 let client = reqwest::Client::builder().danger_accept_invalid_certs(true).build();
 let tls = native_tls::TlsConnector::builder().danger_accept_invalid_hostnames(true).build();
 let client = reqwest::Client::builder().danger_accept_invalid_certs(false).build();
+let digest = md5::compute(data);
+let mut hasher = Sha1::new();
+let safe = Sha256::digest(data);

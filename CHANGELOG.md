@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Code: `code.weak-hash` now also scans Rust files, reporting `md5::compute(...)` and the
+  RustCrypto `Md5` / `Sha1` types (`Md5::new()`, `Md5::digest(...)`, `Sha1::new()`,
+  `Sha1::digest(...)`). `Sha256::digest(...)` stays quiet (#514 by @kanalia7355).
 - Code: `code.unsafe-deserialization` in PHP now also reports a request superglobal wrapped in
   decoder calls inside `unserialize(...)`, such as `unserialize(base64_decode($_COOKIE[...]))`
   and nested `gzuncompress(base64_decode(...))`. `json_decode(...)` stays quiet (#519 by @anhnt256).
