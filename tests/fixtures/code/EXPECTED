@@ -395,3 +395,5 @@ api/downloads_controller.rb:3 code.path-traversal
 api/downloads_controller.rb:7 code.path-traversal
 web/app.js:111 code.jwt-none
 web/app.js:112 code.eval
+api/views.py:96 code.debug-enabled
+api/views.py:97 code.debug-enabled
