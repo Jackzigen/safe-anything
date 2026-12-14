@@ -159,3 +159,5 @@ docker-compose.yml:11 config.docker-socket-mount
 docker-compose.yml:13 config.docker-socket-mount
 docker-compose.yml:47 config.docker-socket-mount
 k8s/deploy.yaml:10 config.docker-socket-mount
+Dockerfile:17 config.docker-add-url
+Dockerfile:20 config.docker-add-url

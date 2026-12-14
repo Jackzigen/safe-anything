@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Config: `config.docker-add-url` now also reports the JSON form, such as
+  `ADD ["https://example.com/tool.tar.gz", "/opt/"]`, including a URL after a local
+  source. A JSON-form local file, a URL in the destination slot, and a
+  `--checksum=` JSON form stay quiet (#503 by @kanalia7355).
 - CLI: an empty `NO_COLOR=` no longer turns terminal colors off; only a present, non-empty
   `NO_COLOR` does, as no-color.org specifies (#497 by @kanalia7355).
 - Config: `config.tf-public-bucket` now also reports `acl = "authenticated-read"`, which gives
