@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Secrets: `secret.telegram-bot-token` now also reports a token right after an escaped `\n`, `\r`
+  or `\t` in a quoted string, and a second token after an escape is masked too (#490 by @anhnt256).
 - Secrets: `secret.databricks-token` now also reports a token right after an escaped `\n`, `\r`
   or `\t` in a quoted string, like the other provider rules (#489 by @anhnt256).
 - Secrets: `secret.pypi-token` now also reports a token right after an escaped `\n`, `\r`
