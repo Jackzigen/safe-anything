@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Code: `code.insecure-random` now also reports Ruby's `rand`, `Kernel.rand`, `Random.rand` and
+  `Random.new` when the value gets a secret-like name (`reset_token = rand(36**8).to_s(36)`).
+  `SecureRandom` stays quiet (#609 by @cykaan).
 - Code: `code.insecure-random` now also reports PHP's `rand()`, `mt_rand()`, `uniqid()`,
   `lcg_value()` and `str_shuffle()` when the value gets a secret-like name (`$resetToken`,
   `'otp' =>`, `$config['csrf_token'] =`), in any letter case. `random_int()` and `random_bytes()`

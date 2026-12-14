@@ -1244,6 +1244,20 @@ pub static RULES: &[Rule] = &[
         "A secret value is made with a non-cryptographic random generator, which can be predicted.",
         "Use crypto.randomUUID() / crypto.getRandomValues() in JS, or the secrets module in Python."
     ),
+    // Ruby: `rand`, `Kernel.rand` and `Random.rand` / `Random.new` are not made for secrets
+    // (`reset_token = rand(36**8).to_s(36)`, `otp: Random.rand(1_000_000)`); `SecureRandom` is,
+    // and a method named `rand` on another object (`gen.rand`) is not Kernel's.
+    rule!(
+        "code.insecure-random",
+        Medium,
+        rb,
+        r#"(?:(?:\b|_)(?i:token|secret|password|nonce|salt|session|otp|api_?key)|[a-z](?:Token|Secret|Password|Nonce|Salt|Session|Otp|Key))\w*\s*[:=][^\n]*(?:(?:^|[^.:\w])rand\b|\b(?:Kernel\.rand|Random\.(?:rand|new))\b)"#,
+        Some(
+            r#"^\w*?(?:_(?i:count|len|length|size|timeout|delay|ttl|interval|retries|attempts|limit|index|idx|expiry|expires|lifetime|duration|seconds|secs|minutes|hours|days)|[a-z](?:Count|Len|Length|Size|Timeout|Delay|Ttl|TTL|Interval|Retries|Attempts|Limit|Index|Idx|Expiry|Expires|Lifetime|Duration|Seconds|Secs|Minutes|Hours|Days))\s*[:=]"#
+        ),
+        "A secret value is made with a non-cryptographic random generator, which can be predicted.",
+        "Use SecureRandom (SecureRandom.hex, SecureRandom.urlsafe_base64) for tokens, keys and session values."
+    ),
     // Java: the value is often made on one line and named on the next
     // (`float r = new Random().nextFloat(); String rememberMeKey = ...`), so a secret-like name
     // within the next 200 characters counts.
