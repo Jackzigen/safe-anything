@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Secrets: `secret.twilio-api-key` now also reports a Twilio API key right after an escaped `\n`, `\r`
+  or `\t` in a quoted string, like the other provider rules (#589 by @cykaan).
 - Config: `config.privileged-container` also reports a GitHub Actions `options: --privileged` on a
   job or service container (`docker run --privileged` under the hood), as a whole word (#593 by @jay23606).
 - Secrets: `secret.private-key` also reports a PuTTY `.ppk` private key (a `PuTTY-User-Key-File-2:`
