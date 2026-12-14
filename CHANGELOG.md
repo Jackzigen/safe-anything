@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Code: `code.tls-verify-off` now also reports aiohttp's `ssl=False` on a request or a
+  `TCPConnector` (and the older `verify_ssl=False`) and urllib3's `cert_reqs="CERT_NONE"`. A
+  bare `ssl=False` elsewhere, such as a database driver's, stays quiet (#615 by @cykaan).
 - Code: `code.eval` now also reports `setTimeout` and `setInterval` called with a string built
   from a value (`setTimeout("show(" + id + ")", 100)`, a template with `${...}`), which the
   browser compiles and runs like `eval`. A function, or a fixed string, stays quiet (#580 by @cykaan).

@@ -1061,6 +1061,18 @@ pub static RULES: &[Rule] = &[
         "TLS certificate checks are turned off, so anyone on the network can read or change the traffic.",
         "Keep verification on; for a private CA, pass its certificate (ca / verify=path) instead of disabling checks."
     ),
+    // aiohttp turns certificate checks off with `ssl=False` on a request or a `TCPConnector`
+    // (and the older `verify_ssl=False`), urllib3 with `cert_reqs="CERT_NONE"`. A bare
+    // `ssl=False` elsewhere (a database driver's switch for TLS itself) stays quiet.
+    rule!(
+        "code.tls-verify-off",
+        Medium,
+        py,
+        r#"\bverify_ssl\s*=\s*False\b|\b(?:TCPConnector|\.(?:get|post|put|patch|delete|head|options|request|ws_connect))\s*\([^)\n]*\bssl\s*=\s*False\b|\bcert_reqs\s*=\s*['"](?:CERT_NONE|none)['"]"#,
+        None,
+        "TLS certificate checks are turned off, so anyone on the network can read or change the traffic.",
+        "Keep verification on; for a private CA, pass an ssl.SSLContext loaded with its certificate instead of disabling checks."
+    ),
     rule!(
         "code.tls-verify-off",
         Medium,
