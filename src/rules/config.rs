@@ -518,7 +518,7 @@ pub static RULES: &[Rule] = &[
         "config.tf-public-bucket",
         High,
         terraform,
-        r#"\b(?:acl\s*=\s*"public-read(?:-write)?"|container_access_type\s*=\s*"(?:blob|container)")"#,
+        r#"\b(?:acl\s*=\s*"(?:public-read(?:-write)?|authenticated-read)"|container_access_type\s*=\s*"(?:blob|container)")"#,
         None,
         "A storage bucket is public.",
         "Make it private and serve files through a CDN or signed URLs."

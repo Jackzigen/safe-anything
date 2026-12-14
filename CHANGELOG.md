@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Config: `config.tf-public-bucket` now also reports `acl = "authenticated-read"`, which gives
+  read access to any AWS account. `acl = "private"` and commented-out lines stay quiet
+  (#506 by @kanalia7355).
 - Code: `code.weak-hash` now also scans Rust files, reporting `md5::compute(...)` and the
   RustCrypto `Md5` / `Sha1` types (`Md5::new()`, `Md5::digest(...)`, `Sha1::new()`,
   `Sha1::digest(...)`). `Sha256::digest(...)` stays quiet (#514 by @kanalia7355).

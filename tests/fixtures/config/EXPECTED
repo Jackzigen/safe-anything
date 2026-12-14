@@ -69,6 +69,7 @@ infra/main.tf:97 config.tf-open-ingress
 infra/main.tf:107 config.tf-open-ingress
 infra/main.tf:6 config.tf-public-bucket
 infra/main.tf:44 config.tf-public-bucket
+infra/main.tf:115 config.tf-public-bucket
 infra/main.tf:34 config.tf-public-database
 infra/main.tf:35 config.tf-unencrypted-storage
 apache/site.conf:8 config.weak-tls-version

@@ -111,3 +111,10 @@ resource "google_compute_firewall" "commented" {
   network = "default"
   # source_ranges = ["0.0.0.0/0"]
 }
+resource "aws_s3_bucket_acl" "reports" {
+  acl = "authenticated-read"
+}
+resource "aws_s3_bucket_acl" "private" {
+  acl = "private"
+  # acl = "authenticated-read"
+}
