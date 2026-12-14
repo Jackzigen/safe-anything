@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Code: `code.tls-verify-off` now also reports Java's `NoopHostnameVerifier` (`.INSTANCE` or `new`)
+  and `ALLOW_ALL_HOSTNAME_VERIFIER`, which accept a certificate for any host name. The import and
+  `DefaultHostnameVerifier` stay quiet (#577 by @jay23606).
 - Code: `code.ssrf` now also reports a request value passed to Python's `requests.patch`,
   `requests.delete`, `requests.options` and `httpx.put`, `httpx.patch`, `httpx.delete`,
   `httpx.head` and `httpx.options`, which were missed like `requests.get` (#587 by @jay23606).

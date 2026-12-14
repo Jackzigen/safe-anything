@@ -16,6 +16,9 @@ api/Servlet.java:3 code.insecure-random
 api/Session.java:2 code.insecure-random
 api/UserRepo.java:10 code.insecure-cookie
 api/UserRepo.java:22 code.insecure-cookie
+api/UserRepo.java:24 code.tls-verify-off
+api/UserRepo.java:25 code.tls-verify-off
+api/UserRepo.java:26 code.tls-verify-off
 api/UserRepo.java:14 code.command-injection
 api/UserRepo.java:16 code.command-injection
 api/UserRepo.java:18 code.weak-cipher
