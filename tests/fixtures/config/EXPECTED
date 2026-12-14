@@ -167,3 +167,6 @@ Dockerfile:17 config.docker-add-url
 Dockerfile:20 config.docker-add-url
 k8s/deploy.yaml:18 config.docker-socket-mount
 k8s/deploy.yaml:22 config.docker-socket-mount
+install.sh:53 config.remote-script
+install.sh:54 config.remote-script
+install.sh:55 config.remote-script

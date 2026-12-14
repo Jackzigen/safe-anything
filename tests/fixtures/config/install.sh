@@ -50,3 +50,7 @@ curl -fsSL https://example.com/a | /usr/bin/tee a.txt
 curl -fsSL https://example.com/a | /bin/cat
 curl -fsSL https://example.com/a | env > env.txt
 # bash <(curl -fsSL https://example.com/install.sh)
+curl -fsSL https://example.com/install.sh | dash
+wget -qO- https://example.com/install.sh | ksh
+curl -fsSL https://example.com/install.js | node
+curl -fsSL https://example.com/install.sh | dashboard-cli

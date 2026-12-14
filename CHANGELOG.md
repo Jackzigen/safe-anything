@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Config: `config.remote-script` now also reports a download piped to `dash`, `ksh` or `node`,
+  matching `agent.remote-script`. A look-alike such as `dashboard-cli` stays quiet
+  (#502 by @kanalia7355).
 - Code: `code.tls-verify-off` now also reports Go's `cfg.InsecureSkipVerify = true` set as a
   field after the `tls.Config` is made, not only the struct-literal form. Setting it to `false`
   and comparing with `== true` stay quiet (#512 by @anhnt256).
