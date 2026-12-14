@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Agent: `agent.sensitive-file-access` now also reports `~/.gnupg` and the Azure CLI token caches
+  `~/.azure/msal_token_cache.json` and `~/.azure/accessTokens.json` (also as `$HOME` or `${HOME}`).
+  Instructions that forbid them, and project folders such as `./.gnupg-test/`, stay quiet (#508 by @luciertanner).
 - Config: `config.nginx-autoindex` and `config.weak-tls-version` now also read nginx image templates
   named `*.conf.template` (such as `templates/default.conf.template`). Other `.template` files stay
   unread (#505 by @luciertanner).
