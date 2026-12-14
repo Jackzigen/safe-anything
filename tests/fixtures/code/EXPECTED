@@ -407,3 +407,4 @@ web/app.js:113 code.xss-inner-html
 api/index.php:27 code.unsafe-deserialization
 api/users_controller.rb:13 code.eval
 api/users_controller.rb:14 code.eval
+api/users_controller.rb:15 code.jwt-none

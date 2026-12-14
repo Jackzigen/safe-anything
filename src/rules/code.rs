@@ -446,7 +446,7 @@ pub static RULES: &[Rule] = &[
         "code.eval",
         High,
         rb,
-        r"(?:^|[^\w.$\n])eval[ \t]+[^\s({#]|\b(?:instance|class|module)_eval\s*\(\s*[^)\s]",
+        r"(?:(?m:^)|[^\w.$\n])eval[ \t]+[^\s({#]|\b(?:instance|class|module)_eval\s*\(\s*[^)\s]",
         None,
         "Code is evaluated from a string at run time; if any part comes from input, an attacker can run code.",
         "Remove eval. Parse data with JSON.parse / json.loads, or map allowed inputs to functions."
@@ -1163,6 +1163,18 @@ pub static RULES: &[Rule] = &[
         None,
         "JWT signatures are not checked, so anyone can forge a token.",
         "Parse with parseClaimsJws / parseSignedClaims and a verification key, so an unsigned token is refused."
+    ),
+    // Ruby (jwt gem): the third argument to `JWT.decode(token, key, verify)` turns signature
+    // checks off when it is `false`, so anyone can forge the token. A third argument of `true`
+    // and the two-argument form stay quiet.
+    rule!(
+        "code.jwt-none",
+        High,
+        rb,
+        r"\bJWT\.decode(?:\s*\(\s*|[ \t]+)(?:[^,(){}]|\([^)]*\)|\{[^}]*\})+,(?:[^,(){}]|\([^)]*\)|\{[^}]*\})+,\s*false\b",
+        None,
+        "JWT signatures are not checked, so anyone can forge a token.",
+        "Pass `true` as the verify argument to `JWT.decode` with the right key and a fixed algorithm."
     ),
     rule!(
         "code.cors-wildcard",

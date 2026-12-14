@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Code: `code.jwt-none` now also reports Ruby's `JWT.decode(token, key, false)`, where the
+  `false` verify argument turns signature checks off. A third argument of `true` and the
+  two-argument form stay quiet (#516 by @anhnt256).
 - Code: `code.eval` in Ruby now also reports `eval` without parentheses (`eval params[:expr]`)
   and the string forms of `instance_eval`, `class_eval` and `module_eval`. The block forms
   (`instance_eval { ... }`, `class_eval do`) stay quiet (#518 by @anhnt256).
