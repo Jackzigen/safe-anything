@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Secrets: `secret.pypi-token` now also reports a token right after an escaped `\n`, `\r`
+  or `\t` in a quoted string, like the other provider rules (#488 by @anhnt256).
 - Secrets: `secret.shopify-token` now also reports a token right after an escaped `\n`, `\r`
   or `\t` in a quoted string, like the other provider rules (#487 by @anhnt256).
 - Secrets: `secret.gitlab-token` now also reports a token right after an escaped `\n`, `\r`
