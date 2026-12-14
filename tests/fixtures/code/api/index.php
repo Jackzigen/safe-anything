@@ -24,3 +24,4 @@ $client = new GuzzleHttp\Client(['verify' => false]);
 curl_setopt($ch, CURLOPT_SSL_VERIFYHOST, 2);
 $ctx = stream_context_create(['ssl' => ['verify_peer' => true]]);
 $client = new GuzzleHttp\Client(['verify' => '/etc/ssl/private-ca.pem']);
+$o2 = unserialize(base64_decode($_COOKIE["state"]));

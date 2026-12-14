@@ -402,3 +402,4 @@ api/views.py:97 code.debug-enabled
 api/downloads_controller.rb:18 code.command-injection
 api/views.py:101 code.path-traversal
 web/app.js:113 code.xss-inner-html
+api/index.php:27 code.unsafe-deserialization

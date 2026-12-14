@@ -1354,7 +1354,7 @@ pub static RULES: &[Rule] = &[
         "code.unsafe-deserialization",
         Critical,
         php,
-        r"\bunserialize\s*\(\s*\$_(?:GET|POST|REQUEST|COOKIE)\b",
+        r"\bunserialize\s*\(\s*(?:[A-Za-z_][A-Za-z0-9_]*\s*\(\s*)*\$_(?:GET|POST|REQUEST|COOKIE)\b",
         None,
         DESER_MSG,
         DESER_FIX
