@@ -15,3 +15,4 @@ class DownloadsController < ApplicationController
     send_file "/srv/files/manual.pdf"
   end
 end
+Open3.capture2("convert #{params[:f]} out.png")

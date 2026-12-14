@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Code: `code.command-injection` in Ruby now also reports `IO.popen(...)` and the
+  `Open3` helpers (`capture2`, `capture2e`, `capture3`, `popen2`, `popen3`, `pipeline`)
+  with an interpolated command string; argument-list forms stay quiet (#521 by @anhnt256).
 - Code: `code.command-injection` in Python now also reports `asyncio.create_subprocess_shell(...)`
   with a dynamic command, like `os.system(...)`; `create_subprocess_exec(...)` and fixed strings
   stay quiet (#520 by @anhnt256).

@@ -399,3 +399,4 @@ web/app.js:112 code.eval
 api/views.py:100 code.command-injection
 api/views.py:96 code.debug-enabled
 api/views.py:97 code.debug-enabled
+api/downloads_controller.rb:18 code.command-injection
