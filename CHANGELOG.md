@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Code: `code.sql-plaintext-password` now also reports PostgreSQL `ALTER USER|ROLE ... PASSWORD '...'`
+  (with or without `WITH` or `ENCRYPTED`) and MySQL `SET PASSWORD FOR ... = '...'`. `PASSWORD NULL`
+  stays quiet (#494 by @luciertanner).
 - Code: `code.xss-reflected` now also reports a Flask view that returns request input
   directly, in an f-string or joined to a literal with `+`. A value passed through
   `escape(...)` first stays quiet (#511 by @anhnt256).
