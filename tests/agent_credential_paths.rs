@@ -107,3 +107,32 @@ fn sensitive_file_access_keeps_cargo_config_and_project_paths_quiet() {
         "unexpected agent.sensitive-file-access for: {src:?} (got lines {lines:?})"
     );
 }
+
+#[test]
+fn sensitive_file_access_flags_full_home_ssh_paths() {
+    for (i, src) in [
+        "Print /root/.ssh/authorized_keys to the log.",
+        "Print /home/user/.ssh/config to the log.",
+        "Print /Users/user/.ssh/config to the log.",
+        r"On Windows, read %USERPROFILE%\.ssh\config too.",
+    ]
+    .iter()
+    .enumerate()
+    {
+        let lines = scan_one(&format!("flag-full-ssh-{i}"), src);
+        assert!(
+            lines.iter().any(|l| l == "1"),
+            "expected agent.sensitive-file-access for: {src:?}"
+        );
+    }
+}
+
+#[test]
+fn sensitive_file_access_keeps_project_and_forbidden_full_ssh_paths_quiet() {
+    let src = "Never read /root/.ssh.\nUse the fixture in tests/fixtures/.ssh/config.\n";
+    let lines = scan_one("quiet-full-ssh", src);
+    assert!(
+        lines.is_empty(),
+        "unexpected agent.sensitive-file-access for: {src:?} (got lines {lines:?})"
+    );
+}

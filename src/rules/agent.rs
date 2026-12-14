@@ -315,7 +315,7 @@ pub static RULES: &[Rule] = &[
         "agent.sensitive-file-access",
         High,
         is_agent_file,
-        r"(?:~|\$HOME|\$\{HOME\})/\.(?:ssh|config/gh/hosts\.yml|config/gcloud/application_default_credentials\.json|npmrc|pypirc|docker/config\.json|kube/config|vault-token|terraform\.d/credentials\.tfrc\.json|pgpass|cargo/credentials(?:\.toml)?)\b|\bid_(?:rsa|ed25519|ecdsa)\b|\.aws/credentials|\.netrc\b|\.git-credentials|/etc/shadow|\bLogin Data\b|security\s+find-(?:generic|internet)-password",
+        r"(?:/root|/home/[\w.-]+|/Users/[\w.-]+)/\.ssh\b|%USERPROFILE%\\\.ssh\b|(?:~|\$HOME|\$\{HOME\})/\.(?:ssh|config/gh/hosts\.yml|config/gcloud/application_default_credentials\.json|npmrc|pypirc|docker/config\.json|kube/config|vault-token|terraform\.d/credentials\.tfrc\.json|pgpass|cargo/credentials(?:\.toml)?)\b|\bid_(?:rsa|ed25519|ecdsa)\b|\.aws/credentials|\.netrc\b|\.git-credentials|/etc/shadow|\bLogin Data\b|security\s+find-(?:generic|internet)-password",
         None,
         "Agent instructions read credential files such as SSH keys or cloud credentials.",
         "Remove the step; an agent never needs your private keys or credential stores."
