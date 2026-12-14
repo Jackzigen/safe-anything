@@ -411,7 +411,7 @@ pub static RULES: &[Rule] = &[
     secret!(
         "secret.gitlab-token",
         Critical,
-        r"\b(?:gl(?:pat|dt|rt)-[0-9a-zA-Z_\-]{20,}(?:\.[0-9a-z]{2}\.[0-9a-z]{9})?|glptt-[0-9a-f]{40}\b)",
+        r"(?:\\[nrt]|\b)(gl(?:pat|dt|rt)-[0-9a-zA-Z_\-]{20,}(?:\.[0-9a-z]{2}\.[0-9a-z]{9})?|glptt-[0-9a-f]{40}\b)",
         "A GitLab token is written in the file."
     ),
     secret!(
@@ -1417,6 +1417,18 @@ mod tests {
                 .concat(),
                 ["gh", "p_", "short123"].concat(),
                 "_",
+            ),
+            (
+                "secret.gitlab-token",
+                [
+                    "gl",
+                    "pat-",
+                    &concat!("Q7mZ2xK9", "pL4vR8tN3wB6").repeat(2)[..20],
+                ]
+                .concat(),
+                ["gl", "pat-", "short"].concat(),
+                // A GitLab token body has no fixed length, so it has no too-long form to reject.
+                "",
             ),
             (
                 "secret.openai-key",

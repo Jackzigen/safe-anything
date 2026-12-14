@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Secrets: `secret.gitlab-token` now also reports a token right after an escaped `\n`, `\r`
+  or `\t` in a quoted string, like the other provider rules (#486 by @anhnt256).
 - CLI: `--json` now adds the same `incomplete` list as MCP `scan`, one sentence per reason, when
   the scan did not finish. A finished scan's JSON is unchanged (#493 by @seuthootDev).
 - Mobile: `mobile.webview-file-access` in Java and Kotlin now needs `= true` or
