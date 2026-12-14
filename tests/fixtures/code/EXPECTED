@@ -452,3 +452,11 @@ api/Cookies.cs:1 code.insecure-cookie
 api/Cookies.cs:2 code.insecure-cookie
 api/Cookies.cs:3 code.insecure-cookie
 api/Cookies.cs:4 code.insecure-cookie
+api/views.py:104 code.ssrf
+api/views.py:105 code.ssrf
+api/views.py:106 code.ssrf
+api/views.py:107 code.ssrf
+api/views.py:108 code.ssrf
+api/views.py:109 code.ssrf
+api/views.py:110 code.ssrf
+api/views.py:111 code.ssrf
