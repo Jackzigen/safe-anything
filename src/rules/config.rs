@@ -584,7 +584,7 @@ pub static RULES: &[Rule] = &[
         "config.weak-tls-version",
         Medium,
         server_conf,
-        r#"(?i)(?:ssl_protocols|SSLProtocol)[^;\n]*\b(?:SSLv[23]|TLSv1|TLSv1\.1)(?:\s|;|$|["'])|SSLProtocol[^;\n]*\ball(?:\s|$|["'])"#,
+        r#"(?i)(?:ssl_protocols|SSL(?:Proxy)?Protocol)[^;\n]*\b(?:SSLv[23]|TLSv1|TLSv1\.1)(?:\s|;|$|["'])|SSL(?:Proxy)?Protocol[^;\n]*\ball(?:\s|$|["'])"#,
         None,
         "Old TLS or SSL versions are enabled; they have known attacks.",
         "Allow only TLSv1.2 and TLSv1.3."
@@ -1601,12 +1601,13 @@ fn old_tls_on(line: &str) -> bool {
         .find("ssl_protocols")
         .into_iter()
         .chain(lower.find("sslprotocol"))
+        .chain(lower.find("sslproxyprotocol"))
         .min();
     if directive.is_some_and(|at| lower[..at].contains('#')) {
         return false;
     }
     let mut words = lower.split_whitespace();
-    if words.next() != Some("sslprotocol") {
+    if !matches!(words.next(), Some("sslprotocol" | "sslproxyprotocol")) {
         return true;
     }
     if lower.trim_end().ends_with('\\') || lower.contains("${") {
@@ -1679,6 +1680,10 @@ mod tests {
             ("SSLProtocol -all +TLSv1.2 +TLSv1.3", false),
             ("SSLProtocol all -SSLv3", true),
             ("SSLProtocol all -SSLv3 -TLSv1", true),
+            ("SSLProxyProtocol all -SSLv3", true),
+            ("SSLProxyProtocol -all +TLSv1.2 +TLSv1.3", false),
+            ("  sslproxyprotocol ALL -sslv3 -tlsv1 -tlsv1.1", false),
+            ("SSLProxyProtocol TLSv1.2 TLSv1", true),
             ("SSLProtocol -all +TLSv1.1 +TLSv1.2", true),
             // A plain name replaces the set so far, as mod_ssl does: only TLSv1.2 is on.
             ("SSLProtocol TLSv1 TLSv1.2", false),
@@ -2157,6 +2162,7 @@ mod tests {
         for (line, on) in [
             ("# ssl_protocols TLSv1 TLSv1.1;", false),
             ("  #SSLProtocol all -SSLv3", false),
+            ("  #SSLProxyProtocol all -SSLv3", false),
             ("ssl_protocols TLSv1 TLSv1.1;", true),
             ("SSLProtocol all -SSLv3", true),
             ("server { ssl_protocols TLSv1; }", true),
