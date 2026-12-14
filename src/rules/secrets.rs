@@ -445,7 +445,7 @@ pub static RULES: &[Rule] = &[
     secret!(
         "secret.shopify-token",
         Critical,
-        r"\bshp(?:at|ca|pa|ss)_[a-fA-F0-9]{32}\b",
+        r"(?:\\[nrt]|\b)(shp(?:at|ca|pa|ss)_[a-fA-F0-9]{32})\b",
         "A Shopify access token is written in the file."
     ),
     secret!(
@@ -1429,6 +1429,12 @@ mod tests {
                 ["gl", "pat-", "short"].concat(),
                 // A GitLab token body has no fixed length, so it has no too-long form to reject.
                 "",
+            ),
+            (
+                "secret.shopify-token",
+                ["sh", "pat_", &"a3f91c07d5e284b6".repeat(2)].concat(),
+                ["sh", "pat_", "123"].concat(),
+                "a",
             ),
             (
                 "secret.openai-key",
