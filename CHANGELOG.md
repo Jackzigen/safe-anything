@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- CLI: an empty `NO_COLOR=` no longer turns terminal colors off; only a present, non-empty
+  `NO_COLOR` does, as no-color.org specifies (#497 by @kanalia7355).
 - Config: `config.tf-public-bucket` now also reports `acl = "authenticated-read"`, which gives
   read access to any AWS account. `acl = "private"` and commented-out lines stay quiet
   (#506 by @kanalia7355).
