@@ -486,6 +486,16 @@ fn mobile_gaps_are_detected() {
             "<base-config cleartextTrafficPermitted='true'/>\n",
             "mobile.android-cleartext",
         ),
+        (
+            "build.gradle",
+            "android {\n    buildTypes {\n        release {\n            debuggable true\n        }\n    }\n}\n",
+            "mobile.android-debuggable",
+        ),
+        (
+            "build.gradle.kts",
+            "android {\n    buildTypes {\n        getByName(\"release\") {\n            isDebuggable = true\n        }\n    }\n}\n",
+            "mobile.android-debuggable",
+        ),
     ];
     for (name, src, rule) in cases {
         let s = scan(&[(name, src)]);
@@ -520,6 +530,16 @@ fn mobile_false_positive_guards() {
             "Info.plist",
             "<key>NSAllowsArbitraryLoads</key>\n<false/>\n",
             "mobile.ios-ats-disabled",
+        ),
+        (
+            "build.gradle",
+            "android {\n    buildTypes {\n        debug {\n            debuggable true\n        }\n    }\n}\n",
+            "mobile.android-debuggable",
+        ),
+        (
+            "build.gradle.kts",
+            "android {\n    buildTypes {\n        getByName(\"debug\") {\n            isDebuggable = true\n        }\n    }\n}\n",
+            "mobile.android-debuggable",
         ),
     ] {
         let s = scan(&[(name, src)]);

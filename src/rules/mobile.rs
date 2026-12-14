@@ -13,6 +13,12 @@ fn manifest(f: &FileInfo) -> bool {
 fn release_manifest(f: &FileInfo) -> bool {
     manifest(f) && !debug_source_set(f)
 }
+fn gradle_build(f: &FileInfo) -> bool {
+    f.name == "build.gradle" || f.name == "build.gradle.kts"
+}
+fn debuggable_files(f: &FileInfo) -> bool {
+    release_manifest(f) || gradle_build(f)
+}
 fn net_config(f: &FileInfo) -> bool {
     f.ext == "xml" && !debug_source_set(f)
 }
@@ -48,11 +54,11 @@ pub static RULES: &[Rule] = &[
     rule!(
         "mobile.android-debuggable",
         High,
-        release_manifest,
-        r#"android:debuggable\s*=\s*["']true["']"#,
+        debuggable_files,
+        r#"android:debuggable\s*=\s*["']true["']|\bdebuggable\s*(?:=\s*)?true\b|\bisDebuggable\s*=\s*true\b"#,
         None,
         "The app is debuggable; anyone with the APK can attach a debugger and read its memory.",
-        "Remove android:debuggable; the build system sets it for debug builds only."
+        "Remove android:debuggable, or the debuggable flag from the release build type; the build system sets it for debug builds only."
     ),
     rule!(
         "mobile.android-allow-backup",
@@ -127,6 +133,26 @@ pub static RULES: &[Rule] = &[
         "Use the Keychain (iOS), EncryptedSharedPreferences/Keystore (Android), flutter_secure_storage, or an httpOnly cookie on the web."
     ),
 ];
+
+/// A rule whose match only counts inside a named block: the text from the innermost `{` before the
+/// match up to the match must match `block`, and only in the files `files` names.
+pub(crate) struct InBlock {
+    pub id: &'static str,
+    pub files: fn(&FileInfo) -> bool,
+    pub block: &'static str,
+}
+
+/// Rules whose match only counts inside a named block. A Gradle build type is the case this exists
+/// for: `debuggable true` under `release` ships a debuggable APK, and the same line under `debug`
+/// is how a debug build is meant to look, so the line alone cannot tell them apart. The manifest
+/// check is not listed, so `mobile.android-debuggable` still reports a manifest, which has no
+/// block. A block that opens and closes again between the `release` line and the flag is not
+/// read, so a nested block above the flag keeps it quiet rather than reporting the wrong line.
+pub(crate) const IN_BLOCK: &[InBlock] = &[InBlock {
+    id: "mobile.android-debuggable",
+    files: gradle_build,
+    block: r#"(?s)(?:\brelease\s*\(?\s*\)?|["']release["']\s*\)?)\s*\{[^{}]*$"#,
+}];
 
 #[cfg(test)]
 mod tests {

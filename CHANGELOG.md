@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Mobile: `mobile.android-debuggable` now also reads `build.gradle` and `build.gradle.kts`,
+  reporting `debuggable true`, `debuggable = true` and `isDebuggable = true` inside a `release`
+  build type, which ships a debuggable APK. The same line in a `debug` build type stays quiet, and
+  the manifest check is unchanged (#500 by @omarelshamy25x).
 - Code: `code.path-traversal` in Python now also reports a request value inside an
   `os.path.join(...)` passed to `open(...)`, `send_file(...)` or
   `send_from_directory(...)`; `os.path.basename(...)` and fixed joins stay quiet (#522 by @anhnt256).

@@ -1,3 +1,5 @@
+android/app/build.gradle:7 mobile.android-debuggable
+android/app/build.gradle.kts:4 mobile.android-debuggable
 android/app/src/main/AndroidManifest.xml:2 mobile.android-debuggable
 android/app/src/main/AndroidManifest.xml:3 mobile.android-allow-backup
 android/app/src/main/AndroidManifest.xml:4 mobile.android-cleartext

@@ -184,6 +184,33 @@ static RULES: LazyLock<Vec<Compiled>> = LazyLock::new(|| {
     .collect()
 });
 
+/// A rule that only counts inside a named block, compiled from the family's `IN_BLOCK` table.
+struct BlockCompiled {
+    id: &'static str,
+    files: fn(&FileInfo) -> bool,
+    block: Regex,
+}
+
+static BLOCKS: LazyLock<Vec<BlockCompiled>> = LazyLock::new(|| {
+    mobile::IN_BLOCK
+        .iter()
+        .map(|b| BlockCompiled {
+            id: b.id,
+            files: b.files,
+            block: Regex::new(b.block).unwrap_or_else(|e| panic!("{} block: {e}", b.id)),
+        })
+        .collect()
+});
+
+/// The text from the `}` that closed the block before the match, up to the match itself, so the
+/// block patterns see the opener's name and the text between it and the match. A match inside a
+/// block reads that block; one that is not inside any block reads nothing, and its pattern cannot
+/// match.
+fn block_window(src: &str, at: usize) -> &str {
+    let start = src[..at].rfind('}').map_or(0, |i| i + 1);
+    &src[start..at]
+}
+
 pub fn all() -> impl Iterator<Item = &'static Rule> {
     RULES.iter().map(|c| c.rule)
 }
@@ -1198,6 +1225,7 @@ pub fn check(file: &FileInfo, src: &str, include_tests: bool) -> Vec<Finding> {
         if !(c.rule.files)(file) {
             continue;
         }
+        let block = BLOCKS.iter().find(|b| b.id == c.rule.id);
         if test_file && !kept_in_tests(c.rule) {
             continue;
         }
@@ -1237,6 +1265,15 @@ pub fn check(file: &FileInfo, src: &str, include_tests: bool) -> Vec<Finding> {
             } else {
                 m.start()
             };
+            // A rule that only counts inside a named block: the same line means something else
+            // under another one, so a match whose block does not match is no finding at all.
+            if let Some(b) = block
+                && (b.files)(file)
+                && !b.block.is_match(block_window(src, at))
+            {
+                pos = next_after_start;
+                continue;
+            }
             let line = text.line_of(at);
             // A line that already has this rule's finding has nothing more to give, unless the
             // rule records secrets to mask: every match on the line must be seen for those.
@@ -1569,6 +1606,51 @@ fn is_prose(file: &FileInfo, line: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A Gradle build type is the case `IN_BLOCK` exists for: the flag line is identical under
+    /// `debug` and `release`, so only the block it sits in tells them apart.
+    #[test]
+    fn gradle_debuggable_only_counts_inside_release() {
+        let hits = |name: &str, src: &str| -> Vec<usize> {
+            check(&FileInfo::new(name), src, false)
+                .into_iter()
+                .filter(|f| f.rule == "mobile.android-debuggable")
+                .map(|f| f.line)
+                .collect()
+        };
+        let gradle = "android {\n    buildTypes {\n        release {\n            debuggable true\n        }\n    }\n}\n";
+        assert_eq!(
+            hits("app/build.gradle", gradle),
+            vec![4],
+            "the flag line, not the block"
+        );
+
+        let debug = "android {\n    buildTypes {\n        debug {\n            debuggable true\n        }\n    }\n}\n";
+        assert!(hits("app/build.gradle", debug).is_empty());
+
+        // A debug block after a release block: the last `{` before the flag is the debug one.
+        let both = "android {\n    buildTypes {\n        release {\n            minifyEnabled true\n        }\n        debug {\n            debuggable true\n        }\n    }\n}\n";
+        assert!(hits("app/build.gradle", both).is_empty());
+
+        let kts = "android {\n    buildTypes {\n        getByName(\"release\") {\n            isDebuggable = true\n        }\n    }\n}\n";
+        assert_eq!(hits("app/build.gradle.kts", kts), vec![4]);
+
+        let kts_debug = "android {\n    buildTypes {\n        getByName(\"debug\") {\n            isDebuggable = true\n        }\n    }\n}\n";
+        assert!(hits("app/build.gradle.kts", kts_debug).is_empty());
+
+        // A build type whose name merely ends in `release` is not the release build type.
+        let prerelease = "android {\n    buildTypes {\n        create(\"prerelease\") {\n            debuggable true\n        }\n    }\n}\n";
+        assert!(hits("app/build.gradle", prerelease).is_empty());
+
+        // A manifest has no block, so the rule reports it as it always did.
+        assert_eq!(
+            hits(
+                "AndroidManifest.xml",
+                "<application android:debuggable=\"true\">\n"
+            ),
+            vec![1]
+        );
+    }
 
     struct TempTree(std::path::PathBuf);
 
