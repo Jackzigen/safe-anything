@@ -36,6 +36,10 @@ fn json_output_lists_every_finding_and_fails_on_high() {
         assert!(!first[key].is_null(), "finding has {key}");
     }
     assert_eq!(report["dependency_check"]["status"], "skipped");
+    assert!(
+        report.get("incomplete").is_none(),
+        "a finished scan has no incomplete list"
+    );
     assert_eq!(code, 1);
 }
 

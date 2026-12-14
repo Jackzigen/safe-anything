@@ -89,12 +89,18 @@ fn a_binary_lockfile_is_not_a_clean_dependency_check() {
     );
     assert_eq!(out.status.code(), Some(2), "{}", stderr(&out));
     assert!(stderr(&out).contains("lockfile"), "{}", stderr(&out));
+    assert_eq!(
+        report["incomplete"],
+        json!(["1 lockfile was not checked for vulnerable dependencies: package-lock.json"]),
+        "{report}"
+    );
     let offline = cmd()
         .arg(dir.path())
         .args(["--offline", "--json"])
         .output()
         .unwrap();
     assert_eq!(offline.status.code(), Some(0), "{}", stderr(&offline));
+    assert!(json_out(&offline).get("incomplete").is_none());
 }
 
 #[cfg(unix)]

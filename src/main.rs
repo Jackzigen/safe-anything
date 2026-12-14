@@ -509,7 +509,20 @@ fn main() -> ExitCode {
     {
         format!("{sarif}\n")
     } else if cli.json {
-        serde_json::to_string_pretty(&report).unwrap() + "\n"
+        // The same `incomplete` list as MCP `scan`, only when the scan did not finish; the
+        // report's own fields keep their order.
+        #[derive(Serialize)]
+        struct JsonReport<'a> {
+            #[serde(flatten)]
+            report: &'a safe_anything::Report,
+            #[serde(skip_serializing_if = "<[String]>::is_empty")]
+            incomplete: &'a [String],
+        }
+        let json = JsonReport {
+            report: &report,
+            incomplete: &incomplete,
+        };
+        serde_json::to_string_pretty(&json).unwrap() + "\n"
     } else {
         let color = colors_enabled(
             std::io::stdout().is_terminal(),

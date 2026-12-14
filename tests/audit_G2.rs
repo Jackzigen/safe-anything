@@ -780,6 +780,12 @@ mod unreadable {
             .map(|p| p.as_str().unwrap())
             .collect();
         assert_eq!(named, ["b.js", "secret_dir"]);
+        let incomplete = report["incomplete"].as_array().unwrap();
+        assert_eq!(incomplete.len(), 1, "{incomplete:?}");
+        assert!(
+            incomplete[0].as_str().unwrap().contains("b.js"),
+            "{incomplete:?}"
+        );
     }
 
     #[test]

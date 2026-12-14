@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- CLI: `--json` now adds the same `incomplete` list as MCP `scan`, one sentence per reason, when
+  the scan did not finish. A finished scan's JSON is unchanged (#493 by @seuthootDev).
 - Mobile: `mobile.webview-file-access` in Java and Kotlin now needs `= true` or
   `setAllow...FromFileURLs(true)`, so a getter read, a trailing comment or a log string that names
   the setting is no longer a high finding. The bare React Native prop is still read in `js`, `jsx`,

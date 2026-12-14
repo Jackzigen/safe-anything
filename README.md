@@ -64,8 +64,8 @@ That's it. No config, no account, no upload. It exits with 1 when something high
 found, so it works as a pre-commit or CI check as is. It exits with 2 when the scan did not finish:
 the dependency check failed (OSV.dev unreachable, blocked or timed out), a lockfile was too large
 or binary to read, or a file or folder could not be read. The report then says "the scan did not
-finish" and names why, instead of "No problems found." `--fail-on never` keeps the exit code 0 and
-still prints the reason.
+finish" and names why, instead of "No problems found." (`--json` lists the reasons in `incomplete`.)
+`--fail-on never` keeps the exit code 0 and still prints the reason.
 
 ```bash
 safe-anything . --json             # machine-readable report
