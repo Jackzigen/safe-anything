@@ -5,6 +5,49 @@
 - CLI: `--list-rules` now refuses an unknown `--fail-on` value with the same
   `unknown --fail-on` error and exit 2 a scan gets, instead of listing the rules;
   a valid value still lists them (#592).
+- Code: `code.tls-verify-off` now also reports Java's `NoopHostnameVerifier` (`.INSTANCE` or `new`)
+  and `ALLOW_ALL_HOSTNAME_VERIFIER`, which accept a certificate for any host name. The import and
+  `DefaultHostnameVerifier` stay quiet (#577 by @jay23606).
+- Code: `code.ssrf` now also reports a request value passed to Python's `requests.patch`,
+  `requests.delete`, `requests.options` and `httpx.put`, `httpx.patch`, `httpx.delete`,
+  `httpx.head` and `httpx.options`, which were missed like `requests.get` (#587 by @jay23606).
+- Code: `code.insecure-cookie` now also reports C#'s `HttpOnly = false`, `Secure = false` on a
+  cookie (`new CookieOptions { Secure = false }`) and `CookieSecurePolicy.None` (#616 by @cykaan).
+- Code: `code.tls-verify-off` now also reports aiohttp's `ssl=False` on a request or a
+  `TCPConnector` (and the older `verify_ssl=False`) and urllib3's `cert_reqs="CERT_NONE"`. A
+  bare `ssl=False` elsewhere, such as a database driver's, stays quiet (#615 by @cykaan).
+- Code: `code.eval` now also reports `setTimeout` and `setInterval` called with a string built
+  from a value (`setTimeout("show(" + id + ")", 100)`, a template with `${...}`), which the
+  browser compiles and runs like `eval`. A function, or a fixed string, stays quiet (#580 by @cykaan).
+- Code: `code.command-injection` now also reports PHP's backtick operator with a variable in it
+  (`` $out = `ls $dir`; ``), which runs the string as a shell command like `shell_exec`. Backticks
+  quoting names inside a SQL string stay quiet (#613 by @cykaan).
+- Code: `code.command-injection` now also reports C#'s `Process.Start` and `new ProcessStartInfo`
+  when they start a shell (`cmd.exe`, `sh`, `bash`, PowerShell) with arguments built by `+` or
+  an interpolated string (`Process.Start("cmd.exe", "/c dir " + folder)`) (#612 by @cykaan).
+- Code: `code.insecure-random` now also reports Go's `math/rand` helpers (`rand.Intn`,
+  `rand.Int63`, `rand.Uint64`, v2's `rand.IntN`...) when the value gets a secret-like name
+  (`resetToken := rand.Intn(1000000)`). `crypto/rand` stays quiet (#611 by @cykaan).
+- Code: `code.insecure-random` now also reports C#'s `new Random()` and `Random.Shared` when a
+  secret-like name (token, session, key, otp...) follows within 200 characters, as for Java.
+  `RandomNumberGenerator` stays quiet (#610 by @cykaan).
+- Code: `code.insecure-random` now also reports Ruby's `rand`, `Kernel.rand`, `Random.rand` and
+  `Random.new` when the value gets a secret-like name (`reset_token = rand(36**8).to_s(36)`).
+  `SecureRandom` stays quiet (#609 by @cykaan).
+- Code: `code.insecure-random` now also reports PHP's `rand()`, `mt_rand()`, `uniqid()`,
+  `lcg_value()` and `str_shuffle()` when the value gets a secret-like name (`$resetToken`,
+  `'otp' =>`, `$config['csrf_token'] =`), in any letter case. `random_int()` and `random_bytes()`
+  stay quiet (#608 by @cykaan).
+- Secrets: `secret.doppler-token` now also reports a Doppler personal token right after an escaped `\n`, `\r`
+  or `\t` in a quoted string, like the other provider rules (#591 by @cykaan).
+- Secrets: `secret.postman-api-key` now also reports a Postman API key right after an escaped `\n`, `\r`
+  or `\t` in a quoted string, like the other provider rules (#590 by @cykaan).
+- Secrets: `secret.twilio-api-key` now also reports a Twilio API key right after an escaped `\n`, `\r`
+  or `\t` in a quoted string, like the other provider rules (#589 by @cykaan).
+- Config: `config.privileged-container` also reports a GitHub Actions `options: --privileged` on a
+  job or service container (`docker run --privileged` under the hood), as a whole word (#593 by @jay23606).
+- Secrets: `secret.private-key` also reports a PuTTY `.ppk` private key (a `PuTTY-User-Key-File-2:`
+  or `-3:` header followed by `Private-Lines:`), encrypted or not (#602 by @jay23606).
 - MCP: `initialize` answers with a protocol version the server supports (`2025-06-18`,
   `2025-03-26` or `2024-11-05`) instead of echoing back whatever the client sent; an unknown
   or missing version gets `2025-06-18` (#492 by @anhnt256).

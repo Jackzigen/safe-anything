@@ -41,6 +41,78 @@ fn secrets() {
     check("secrets");
 }
 
+/// A PuTTY key written inline, with the given `Encryption:` value.
+fn putty_key(encryption: &str) -> String {
+    format!(
+        "PuTTY-User-Key-File-3: ssh-ed25519\n\
+         Encryption: {encryption}\n\
+         Comment: deploy@example\n\
+         Public-Lines: 2\n\
+         AAAAC3NzaC1lZDI1NTE5AAAAIQ7mZ2xK9pL4vR8tN3wB6yH1cF5jD0sGkLx9PqRt\n\
+         Yw2Mn8Ab5Cd3Ef7Gh1Jk\n\
+         Private-Lines: 1\n\
+         AAAAIHq7mZ2xK9pL4vR8tN3wB6yH1cF5jD0sGkLx9PqRtYw2Mn8Ab5Cd3Ef7Gh1Jk\n\
+         Private-MAC: 0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef\n"
+    )
+}
+
+/// The `path:line rule` findings of a scan of one file written inline.
+fn scan_inline(label: &str, name: &str, body: &str) -> BTreeSet<String> {
+    let dir = common::TempDir::new(label);
+    std::fs::write(dir.path().join(name), body).unwrap();
+    let report = safe_anything::scan(dir.path(), &safe_anything::Options::offline()).unwrap();
+    report
+        .findings
+        .iter()
+        .map(|f| format!("{}:{} {}", f.path, f.line, f.rule))
+        .collect()
+}
+
+#[test]
+fn putty_key_is_reported() {
+    // Self-contained: the keys are written inline, so this test runs on a tree
+    // that has the fixture but not the `putty-key` fake value.
+    for (label, encryption) in [("putty-plain", "none"), ("putty-encrypted", "aes256-cbc")] {
+        let found = scan_inline(label, "deploy.ppk", &putty_key(encryption));
+        let expected = BTreeSet::from(["deploy.ppk:1 secret.private-key".to_string()]);
+        let missing: Vec<_> = expected.difference(&found).collect();
+        assert!(
+            missing.is_empty(),
+            "{label}: missing (not found): {missing:#?}\nfound: {found:#?}"
+        );
+    }
+
+    let line = "Q7mZ2xK9pL4vR8tN".repeat(4);
+    let rsa = [
+        "PuTTY-User-Key-File-3: ssh-rsa\nEncryption: aes256-cbc\nComment: rsa-key\nPublic-Lines: 6\n",
+        &format!("{line}\n").repeat(6),
+        "Key-Derivation: Argon2id\nArgon2-Memory: 8192\nArgon2-Passes: 13\n",
+        "Argon2-Parallelism: 1\nArgon2-Salt: 0123456789abcdef\nPrivate-Lines: 14\n",
+        &format!("{line}\n").repeat(14),
+    ]
+    .concat();
+    let found = scan_inline("putty-rsa", "deploy.ppk", &rsa);
+    assert!(
+        found.contains("deploy.ppk:1 secret.private-key"),
+        "RSA PuTTY key with Argon2 header lines missed: {found:#?}"
+    );
+
+    // A PuTTY header with no `Private-Lines:` has no private part, so it stays quiet.
+    let public_only = concat!(
+        "PuTTY-User-Key-File-3: ssh-ed25519\n",
+        "Encryption: none\n",
+        "Comment: deploy@example\n",
+        "Public-Lines: 2\n",
+        "AAAAC3NzaC1lZDI1NTE5AAAAIQ7mZ2xK9pL4vR8tN3wB6yH1cF5jD0sGkLx9PqRt\n",
+        "Yw2Mn8Ab5Cd3Ef7Gh1Jk\n",
+    );
+    let found = scan_inline("putty-public-only", "deploy.ppk", public_only);
+    assert!(
+        !found.iter().any(|f| f.ends_with("secret.private-key")),
+        "public-only PuTTY header reported (not quiet): {found:#?}"
+    );
+}
+
 #[test]
 fn secrets_without_gitignore() {
     // Self-contained: the project is built in a temp dir so the test does not
@@ -355,6 +427,57 @@ fn mobile() {
 #[test]
 fn config() {
     check("config");
+}
+
+#[test]
+fn config_privileged_container_in_gha_options() {
+    // A job `container:` and a service with `options: --privileged` run `docker run --privileged`.
+    // The flag is only a whole word in `options:`. The line numbers below are asserted on purpose.
+    let dir = common::TempDir::new("gha-privileged");
+    let mut lines: Vec<String> = vec!["on: push".into(), "jobs:".into()];
+    while lines.len() < 269 {
+        lines.push("  # filler".into());
+    }
+    lines.extend([
+        "  privileged-container:".into(), // 270
+        "    container: { image: node:20, options: --privileged }".into(), // 271
+        "    services:".into(),           // 272
+        "      dind:".into(),             // 273
+        "        image: docker:27-dind".into(), // 274
+        "        options: --name dind --privileged".into(), // 275
+        "  quiet:".into(),                // 276
+        "    container: { image: node:20, options: --cpus 2 --privileged-mode }".into(), // 277
+        "  quoted:".into(),               // 278
+        "    container:".into(),          // 279
+        "      image: node:20".into(),    // 280
+        "      options: \"--privileged\"".into(), // 281
+        "  in-quotes:".into(),            // 282
+        "    note: \"echo {options: --privileged}\"".into(), // 283
+    ]);
+    let workflows = dir.path().join(".github/workflows");
+    std::fs::create_dir_all(&workflows).unwrap();
+    std::fs::write(workflows.join("ci.yml"), lines.join("\n") + "\n").unwrap();
+    // Outside a workflow, `options:` is not a GitHub Actions container: stays quiet.
+    let deploy = dir.path().join("deploy");
+    std::fs::create_dir_all(&deploy).unwrap();
+    std::fs::write(
+        deploy.join("job.yml"),
+        "jobs:\n  run:\n    options: --privileged\n",
+    )
+    .unwrap();
+    let report = safe_anything::scan(dir.path(), &safe_anything::Options::offline()).unwrap();
+    let found: BTreeSet<String> = report
+        .findings
+        .iter()
+        .filter(|f| f.rule == "config.privileged-container")
+        .map(|f| format!("{}:{} {}", f.path, f.line, f.rule))
+        .collect();
+    let expected = BTreeSet::from([
+        ".github/workflows/ci.yml:271 config.privileged-container".to_string(),
+        ".github/workflows/ci.yml:275 config.privileged-container".to_string(),
+        ".github/workflows/ci.yml:281 config.privileged-container".to_string(),
+    ]);
+    assert_eq!(found, expected, "GitHub Actions options: --privileged");
 }
 
 struct Known(&'static [(&'static str, &'static str, &'static str)]);

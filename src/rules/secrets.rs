@@ -594,7 +594,7 @@ pub static RULES: &[Rule] = &[
     secret!(
         "secret.twilio-api-key",
         Critical,
-        r"\bSK[0-9a-f]{32}\b",
+        r"(?:\\[nrt]|\b)(SK[0-9a-f]{32})\b",
         "A Twilio API key is written in the file."
     ),
     secret!(
@@ -612,7 +612,7 @@ pub static RULES: &[Rule] = &[
     secret!(
         "secret.postman-api-key",
         Critical,
-        r"\bPMAK-[0-9a-fA-F]{24}-[0-9a-fA-F]{34}\b",
+        r"(?:\\[nrt]|\b)(PMAK-[0-9a-fA-F]{24}-[0-9a-fA-F]{34})\b",
         "A Postman API key is written in the file."
     ),
     secret!(
@@ -648,7 +648,7 @@ pub static RULES: &[Rule] = &[
     secret!(
         "secret.doppler-token",
         Critical,
-        r"\bdp\.pt\.[A-Za-z0-9]{43}\b",
+        r"(?:\\[nrt]|\b)(dp\.pt\.[A-Za-z0-9]{43})\b",
         "A Doppler personal token is written in the file."
     ),
     secret!(
@@ -667,12 +667,15 @@ pub static RULES: &[Rule] = &[
         // A PEM file has real line breaks, maybe behind a prefix (`  `, `# `, `// `, ` * `) and
         // after header lines (`Proc-Type:`, PGP armor, a blank line). A JSON string (a Google
         // service-account key) has `\n` or `\r\n` escapes instead; there the whole body is on the
-        // line, so all of it is captured for redaction.
+        // line, so all of it is captured for redaction. A PuTTY key (.ppk) has a header line, a few
+        // `Name: value` and base64 lines, then `Private-Lines:` and the base64 of the private part.
         pattern: concat!(
-            r"-----BEGIN (?:(?:RSA|EC|DSA|OPENSSH|PGP|ENCRYPTED) )?PRIVATE KEY(?: BLOCK)?-----[ \t]*(?:",
+            r"(?:-----BEGIN (?:(?:RSA|EC|DSA|OPENSSH|PGP|ENCRYPTED) )?PRIVATE KEY(?: BLOCK)?-----[ \t]*(?:",
             r"(?:\r?\n[ \t#*/>;]*(?:[A-Za-z][A-Za-z-]*:[^\r\n]*)?){1,8}?([A-Za-z0-9+/=]{20,})",
             r#"|(?:(?:\\r)?\\n(?:[A-Za-z][A-Za-z-]*:[^\\"\r\n]*)?){1,8}?"#,
             r"((?:[A-Za-z0-9+/=]|\\/){20,}(?:(?:\\[rn])+(?:[A-Za-z0-9+/=]|\\/)+)*))",
+            r"|PuTTY-User-Key-File-[23]:[^\r\n]*(?:\r?\n[^\r\n]*){0,24}?\r?\nPrivate-Lines:[^\r\n]*\r?\n",
+            r"([A-Za-z0-9+/=]{20,}))",
         ),
         unless: None,
         message: "A private key is stored in the repository.",
@@ -1450,6 +1453,36 @@ mod tests {
                 ["py", "pi-", "simple"].concat(),
                 // A PyPI token body has no fixed length, so it has no too-long form to reject.
                 "",
+            ),
+            (
+                "secret.twilio-api-key",
+                ["S", "K", &"a3f91c07d5e284b6".repeat(2)].concat(),
+                ["S", "K", "0123abcd"].concat(),
+                "a",
+            ),
+            (
+                "secret.postman-api-key",
+                [
+                    "PM",
+                    "AK-",
+                    &"a3f91c07d5e284b6".repeat(2)[..24],
+                    "-",
+                    &"a3f91c07d5e284b6".repeat(3)[..34],
+                ]
+                .concat(),
+                ["PM", "AK-", "0123abcd"].concat(),
+                "a",
+            ),
+            (
+                "secret.doppler-token",
+                [
+                    "dp",
+                    ".pt.",
+                    &concat!("Q7mZ2xK9", "pL4vR8tN3wB6yH1cF5jD0sG").repeat(2)[..43],
+                ]
+                .concat(),
+                ["dp", ".pt.", "short123"].concat(),
+                "a",
             ),
             (
                 "secret.databricks-token",

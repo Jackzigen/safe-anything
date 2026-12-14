@@ -21,3 +21,7 @@ MessageDigest lower = MessageDigest.getInstance("md5");
 MessageDigest sha256 = MessageDigest.getInstance("SHA-256");
 ResponseCookie.from("sid", value).httpOnly(false).build();
 ResponseCookie.from("sid", value).httpOnly(true).secure(true).build();
+HttpClients.custom().setSSLHostnameVerifier(NoopHostnameVerifier.INSTANCE).build();
+HttpClients.custom().setSSLHostnameVerifier(new NoopHostnameVerifier()).build();
+SSLSocketFactory f = new SSLSocketFactory(ctx, SSLSocketFactory.ALLOW_ALL_HOSTNAME_VERIFIER);
+HttpClients.custom().setSSLHostnameVerifier(new DefaultHostnameVerifier()).build();

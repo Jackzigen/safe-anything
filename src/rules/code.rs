@@ -463,6 +463,18 @@ pub static RULES: &[Rule] = &[
         "Code is evaluated from a string at run time; if any part comes from input, an attacker can run code.",
         "Do not run input with the vm module. Parse data with JSON.parse, or map allowed inputs to functions."
     ),
+    // A string first argument to `setTimeout` / `setInterval` is compiled and run like `eval`.
+    // Only a string that is built (`"show(" + id + ")"`, a template with `${...}`) counts; a
+    // function, or a fixed string, stays quiet.
+    rule!(
+        "code.eval",
+        High,
+        js,
+        r#"(?:^|[^\w.$]|\b(?:window|globalThis|global|self)\.)(?:setTimeout|setInterval)\s*\(\s*(?:["'][^"'\n]*["']\s*\+|`[^`\n]*\$\{)"#,
+        None,
+        "Code is evaluated from a string at run time; if any part comes from input, an attacker can run code.",
+        "Pass a function instead of a string: setTimeout(() => show(id), 100)."
+    ),
     // Python's `exec` runs a whole block of code from a string, the way `eval` runs one
     // expression. Only Python: in JavaScript and Ruby a bare `exec(` is a process call, which
     // `code.command-injection` already covers.
@@ -584,11 +596,36 @@ pub static RULES: &[Rule] = &[
         CMD_MSG,
         CMD_FIX
     ),
+    // PHP's backtick operator is `shell_exec` under another name: `` $out = `ls $dir`; `` runs
+    // the string as a shell command. Only a backtick where an expression starts (after `=`, `(`,
+    // `,`, `return`, `echo` or `print`) counts, so backticks quoting names in a SQL string stay
+    // quiet.
+    rule!(
+        "code.command-injection",
+        High,
+        php,
+        r"(?:[=(,.]|\b(?:return|echo|print))\s*`[^`\n]*\$[A-Za-z_{]",
+        None,
+        CMD_MSG,
+        CMD_FIX
+    ),
     rule!(
         "code.command-injection",
         High,
         rb,
         r#"\b(?:system|exec|spawn|IO\.popen|Open3\.(?:capture2e|capture2|capture3|popen2|popen3|pipeline))\s*\(?\s*"[^"]*#\{|`[^`]*#\{|%x\([^)]*#\{"#,
+        None,
+        CMD_MSG,
+        CMD_FIX
+    ),
+    // C#: `Process.Start` and `ProcessStartInfo` with a shell (`cmd.exe /c`, `sh -c`,
+    // PowerShell) and arguments built by `+` or an interpolated string run whatever the value
+    // holds as a command line.
+    rule!(
+        "code.command-injection",
+        High,
+        cs,
+        r#"(?:\bProcess\.Start|\bnew\s+(?:System\.Diagnostics\.)?ProcessStartInfo)\s*\(\s*@?"(?i:cmd|cmd\.exe|sh|bash|/bin/sh|/bin/bash|powershell|powershell\.exe|pwsh)"\s*,\s*(?:\$@?"(?:[^"\\\n]|\\.)*?\{|@?"(?:[^"\\\n]|\\.)*"\s*\+)"#,
         None,
         CMD_MSG,
         CMD_FIX
@@ -925,7 +962,7 @@ pub static RULES: &[Rule] = &[
         "code.ssrf",
         High,
         py,
-        r"\b(?:requests\.(?:get|post|put|head|request)|urlopen|httpx\.(?:get|post))\s*\(\s*request\.(?:args|form|values|GET|POST|json)",
+        r"\b(?:requests\.(?:get|post|put|patch|delete|head|options|request)|urlopen|httpx\.(?:get|post|put|patch|delete|head|options))\s*\(\s*request\.(?:args|form|values|GET|POST|json)",
         None,
         "The server fetches a URL taken from the request, so users can reach internal services (SSRF).",
         "Allow only known hosts, block private and link-local addresses, and never pass the raw URL through."
@@ -1019,10 +1056,22 @@ pub static RULES: &[Rule] = &[
         "code.tls-verify-off",
         Medium,
         code,
-        r#"rejectUnauthorized\s*:\s*false|NODE_TLS_REJECT_UNAUTHORIZED\s*=\s*['"]?0|\bverify\s*=\s*False\b|InsecureSkipVerify\s*[:=]\s*true\b|CURLOPT_SSL_VERIFY(?:PEER|HOST)\s*,\s*(?:false|0)\b|['"](?:verify_peer|verify_peer_name)['"]\s*=>\s*false\b|\bClient\s*\(\s*\[[^\]]*['"]verify['"]\s*=>\s*false\b|ServerCertificate(?:Custom)?ValidationCallback\s*=[^;]*=>\s*true|\bDangerousAcceptAnyServerCertificateValidator\b|(?:[^=!<>]=|=>|[\w"']:)\s*(?:::)?(?:OpenSSL::SSL::VERIFY_NONE|ssl\.CERT_NONE)\b|ssl\._create_unverified_context\s*\(|\bcheck_hostname\s*=\s*False\b"#,
+        r#"rejectUnauthorized\s*:\s*false|NODE_TLS_REJECT_UNAUTHORIZED\s*=\s*['"]?0|\bverify\s*=\s*False\b|InsecureSkipVerify\s*[:=]\s*true\b|CURLOPT_SSL_VERIFY(?:PEER|HOST)\s*,\s*(?:false|0)\b|['"](?:verify_peer|verify_peer_name)['"]\s*=>\s*false\b|\bClient\s*\(\s*\[[^\]]*['"]verify['"]\s*=>\s*false\b|ServerCertificate(?:Custom)?ValidationCallback\s*=[^;]*=>\s*true|\bDangerousAcceptAnyServerCertificateValidator\b|(?:[^=!<>]=|=>|[\w"']:)\s*(?:::)?(?:OpenSSL::SSL::VERIFY_NONE|ssl\.CERT_NONE)\b|ssl\._create_unverified_context\s*\(|\bcheck_hostname\s*=\s*False\b|\bNoopHostnameVerifier\s*(?:\.\s*INSTANCE\b|\()|\bALLOW_ALL_HOSTNAME_VERIFIER\b"#,
         None,
         "TLS certificate checks are turned off, so anyone on the network can read or change the traffic.",
         "Keep verification on; for a private CA, pass its certificate (ca / verify=path) instead of disabling checks."
+    ),
+    // aiohttp turns certificate checks off with `ssl=False` on a request or a `TCPConnector`
+    // (and the older `verify_ssl=False`), urllib3 with `cert_reqs="CERT_NONE"`. A bare
+    // `ssl=False` elsewhere (a database driver's switch for TLS itself) stays quiet.
+    rule!(
+        "code.tls-verify-off",
+        Medium,
+        py,
+        r#"\bverify_ssl\s*=\s*False\b|\b(?:TCPConnector|\.(?:get|post|put|patch|delete|head|options|request|ws_connect))\s*\([^)\n]*\bssl\s*=\s*False\b|\bcert_reqs\s*=\s*['"](?:CERT_NONE|none)['"]"#,
+        None,
+        "TLS certificate checks are turned off, so anyone on the network can read or change the traffic.",
+        "Keep verification on; for a private CA, pass an ssl.SSLContext loaded with its certificate instead of disabling checks."
     ),
     rule!(
         "code.tls-verify-off",
@@ -1133,6 +1182,18 @@ pub static RULES: &[Rule] = &[
         "A cookie is set without HttpOnly or Secure, so scripts or plain HTTP can read it.",
         "Set Secure: true and HttpOnly: true (and SameSite) on session cookies."
     ),
+    // C#: ASP.NET Core `CookieOptions` / `HttpCookie` with `HttpOnly = false` or
+    // `Secure = false`, and `CookieSecurePolicy.None`. `Secure = false` counts only after a
+    // cookie on the same line, so another object's `Secure` stays quiet.
+    rule!(
+        "code.insecure-cookie",
+        Low,
+        cs,
+        r"\bHttpOnly\s*=\s*false\b|(?i:cookie)[^;\n]{0,200}?\bSecure\s*=\s*false\b|\bCookieSecurePolicy\.None\b",
+        None,
+        "A cookie is set without HttpOnly or Secure, so scripts or plain HTTP can read it.",
+        "Set HttpOnly = true and Secure = true (and SameSite) on session cookies."
+    ),
     rule!(
         "code.jwt-none",
         High,
@@ -1216,6 +1277,23 @@ pub static RULES: &[Rule] = &[
         "CORS allows every origin. Fine for public data; risky for anything behind a login.",
         "List the origins that may call the API instead of *."
     ),
+    // PHP: `rand()`, `mt_rand()`, `uniqid()`, `lcg_value()` and `str_shuffle()` are not made for
+    // secrets (`$resetToken = mt_rand(100000, 999999)`, `'otp' => rand()`,
+    // `$config['csrf_token'] = rand()`); `random_int()` and `random_bytes()` are, and `array_rand`
+    // is another name. PHP function names ignore case. The call must sit in the same statement as
+    // the name and before the next `=>`, so `$token = random_bytes(32); $n = rand();` and
+    // `['token' => random_bytes(32), 'count' => rand()]` stay quiet.
+    rule!(
+        "code.insecure-random",
+        Medium,
+        php,
+        r#"(?:(?:\b|_)(?i:token|secret|password|nonce|salt|session|otp|api_?key)|[a-z](?:Token|Secret|Password|Nonce|Salt|Session|Otp|Key))\w*['"]?\]?\s*(?:=>?|:)(?:[^;=\n]|=[^>\n])*\b(?i:mt_rand|rand|uniqid|lcg_value|str_shuffle)\s*\("#,
+        Some(
+            r#"^\w*?(?:_(?i:count|len|length|size|timeout|delay|ttl|interval|retries|attempts|limit|index|idx|expiry|expires|lifetime|duration|seconds|secs|minutes|hours|days)|[a-z](?:Count|Len|Length|Size|Timeout|Delay|Ttl|TTL|Interval|Retries|Attempts|Limit|Index|Idx|Expiry|Expires|Lifetime|Duration|Seconds|Secs|Minutes|Hours|Days))['"]?\]?\s*[:=]"#
+        ),
+        "A secret value is made with a non-cryptographic random generator, which can be predicted.",
+        "Use random_int() or random_bytes() for tokens, keys and session values."
+    ),
     rule!(
         "code.insecure-random",
         Medium,
@@ -1226,6 +1304,20 @@ pub static RULES: &[Rule] = &[
         ),
         "A secret value is made with a non-cryptographic random generator, which can be predicted.",
         "Use crypto.randomUUID() / crypto.getRandomValues() in JS, or the secrets module in Python."
+    ),
+    // Ruby: `rand`, `Kernel.rand` and `Random.rand` / `Random.new` are not made for secrets
+    // (`reset_token = rand(36**8).to_s(36)`, `otp: Random.rand(1_000_000)`); `SecureRandom` is,
+    // and a method named `rand` on another object (`gen.rand`) is not Kernel's.
+    rule!(
+        "code.insecure-random",
+        Medium,
+        rb,
+        r#"(?:(?:\b|_)(?i:token|secret|password|nonce|salt|session|otp|api_?key)|[a-z](?:Token|Secret|Password|Nonce|Salt|Session|Otp|Key))\w*\s*[:=][^\n]*(?:(?:^|[^.:\w])rand\b|\b(?:Kernel\.rand|Random\.(?:rand|new))\b)"#,
+        Some(
+            r#"^\w*?(?:_(?i:count|len|length|size|timeout|delay|ttl|interval|retries|attempts|limit|index|idx|expiry|expires|lifetime|duration|seconds|secs|minutes|hours|days)|[a-z](?:Count|Len|Length|Size|Timeout|Delay|Ttl|TTL|Interval|Retries|Attempts|Limit|Index|Idx|Expiry|Expires|Lifetime|Duration|Seconds|Secs|Minutes|Hours|Days))\s*[:=]"#
+        ),
+        "A secret value is made with a non-cryptographic random generator, which can be predicted.",
+        "Use SecureRandom (SecureRandom.hex, SecureRandom.urlsafe_base64) for tokens, keys and session values."
     ),
     // Java: the value is often made on one line and named on the next
     // (`float r = new Random().nextFloat(); String rememberMeKey = ...`), so a secret-like name
@@ -1238,6 +1330,33 @@ pub static RULES: &[Rule] = &[
         None,
         "A secret value is made with a non-cryptographic random generator, which can be predicted.",
         "Use java.security.SecureRandom for tokens, keys and session values."
+    ),
+    // C#: `System.Random` (and `Random.Shared`) is not made for secrets either; as in Java the
+    // value is often made on one line and named on the next, so a secret-like name assigned within
+    // the next 200 characters counts, or one assigned on the same line. `RandomNumberGenerator` is
+    // the safe one.
+    rule!(
+        "code.insecure-random",
+        Medium,
+        cs,
+        r"(?:\bnew\s+(?:System\.)?Random\s*\([^)]*\)|\bRandom\.Shared\b)[\s\S]{0,200}?(?:(?:\b|_)(?i:token|secret|password|passwd|nonce|salt|session|otp|csrf|api_?key)|[a-z](?:Token|Secret|Password|Nonce|Salt|Session|Otp|Key|Csrf))\w*\s*=[^=>]|(?:(?:\b|_)(?i:token|secret|password|passwd|nonce|salt|session|otp|csrf|api_?key)|[a-z](?:Token|Secret|Password|Nonce|Salt|Session|Otp|Key|Csrf))\w*\s*=[^=>;\n][^;\n]*(?:\bnew\s+(?:System\.)?Random\s*\(|\bRandom\.Shared\b)",
+        None,
+        "A secret value is made with a non-cryptographic random generator, which can be predicted.",
+        "Use System.Security.Cryptography.RandomNumberGenerator for tokens, keys and session values."
+    ),
+    // Go: the `math/rand` helpers (`rand.Intn`, `rand.Int63`, `rand.Uint64`, v2's `rand.IntN`...)
+    // are not made for secrets (`resetToken := rand.Intn(1000000)`). `crypto/rand` has only
+    // `Int`, `Read`, `Prime` and `Text`, so those names are left out.
+    rule!(
+        "code.insecure-random",
+        Medium,
+        go,
+        r#"(?:(?:\b|_)(?i:token|secret|password|nonce|salt|session|otp|api_?key)|[a-z](?:Token|Secret|Password|Nonce|Salt|Session|Otp|Key))\w*\s*(?:[:=]|\b(?:string|int|int64|uint64)\s*=)[^\n]*\brand\.(?:Intn|IntN|Int31n?|Int32N?|Int63n?|Int64N?|Uint32|Uint64|UintN|Float32|Float64|Perm|N)\s*\("#,
+        Some(
+            r#"^\w*?(?:_(?i:count|len|length|size|timeout|delay|ttl|interval|retries|attempts|limit|index|idx|expiry|expires|lifetime|duration|seconds|secs|minutes|hours|days)|[a-z](?:Count|Len|Length|Size|Timeout|Delay|Ttl|TTL|Interval|Retries|Attempts|Limit|Index|Idx|Expiry|Expires|Lifetime|Duration|Seconds|Secs|Minutes|Hours|Days))\s*[:=]"#
+        ),
+        "A secret value is made with a non-cryptographic random generator, which can be predicted.",
+        "Use crypto/rand (rand.Read, rand.Text) for tokens, keys and session values."
     ),
     rule!(
         "code.debug-enabled",
