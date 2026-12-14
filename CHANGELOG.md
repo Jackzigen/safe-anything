@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Mobile: `mobile.ios-ats-disabled` now also reads Expo's `app.json`, `app.config.js` and
+  `app.config.ts`, and reports `NSAllowsArbitraryLoads` (and the `InWebContent` / `ForMedia` forms)
+  set to `true` under `ios.infoPlist`. `false` stays quiet (#499 by @luciertanner).
 - Code: `code.sql-grant-all` now also reports PostgreSQL roles made superusers with `CREATE|ALTER
   USER|ROLE ... SUPERUSER`. `NOSUPERUSER` stays quiet (#495 by @luciertanner).
 - Agent: `agent.sensitive-file-access` now also reports `.ssh` under a home folder written

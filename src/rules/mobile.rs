@@ -31,6 +31,15 @@ fn webview_code(f: &FileInfo) -> bool {
 fn plist(f: &FileInfo) -> bool {
     f.ext == "plist"
 }
+// An Expo app has no Info.plist in the repo: it sets App Transport Security under `ios.infoPlist`
+// in `app.json` or `app.config.js|ts`, and the build writes that into the real Info.plist.
+fn plist_or_expo(f: &FileInfo) -> bool {
+    plist(f)
+        || matches!(
+            f.name.as_str(),
+            "app.json" | "app.config.js" | "app.config.ts"
+        )
+}
 fn app_code(f: &FileInfo) -> bool {
     f.ext_in(&["swift", "m", "dart", "js", "jsx", "ts", "tsx", "kt", "java"])
 }
@@ -117,8 +126,8 @@ pub static RULES: &[Rule] = &[
     rule!(
         "mobile.ios-ats-disabled",
         High,
-        plist,
-        r"<key>(?:NSAllowsArbitraryLoads(?:InWebContent|ForMedia)?|NS(?:Temporary)?ExceptionAllowsInsecureHTTPLoads)</key>\s*(?:<true\s*/>|<true>\s*</true>)",
+        plist_or_expo,
+        r#"<key>(?:NSAllowsArbitraryLoads(?:InWebContent|ForMedia)?|NS(?:Temporary)?ExceptionAllowsInsecureHTTPLoads)</key>\s*(?:<true\s*/>|<true>\s*</true>)|\bNS(?:AllowsArbitraryLoads(?:InWebContent|ForMedia)?|(?:Temporary)?ExceptionAllowsInsecureHTTPLoads)['"]?\s*:\s*true\b"#,
         None,
         "App Transport Security is off, so the app may load anything over plain HTTP.",
         "Remove NSAllowsArbitraryLoads and add narrow exceptions per domain if needed."

@@ -477,6 +477,21 @@ fn mobile_gaps_are_detected() {
             "mobile.ios-ats-disabled",
         ),
         (
+            "app.json",
+            "{\"expo\":{\"ios\":{\"infoPlist\":{\"NSAppTransportSecurity\":{\n\"NSAllowsArbitraryLoads\": true}}}}}\n",
+            "mobile.ios-ats-disabled",
+        ),
+        (
+            "app.config.js",
+            "export default { ios: { infoPlist: { NSAppTransportSecurity: { NSAllowsArbitraryLoadsInWebContent: true } } } };\n",
+            "mobile.ios-ats-disabled",
+        ),
+        (
+            "app.config.ts",
+            "const c = { ios: { infoPlist: { NSAppTransportSecurity: { 'NSAllowsArbitraryLoadsForMedia': true } } } };\n",
+            "mobile.ios-ats-disabled",
+        ),
+        (
             "res/xml/config.xml",
             "<base-config cleartextTrafficPermitted=\"true\"/>\n",
             "mobile.android-cleartext",
@@ -529,6 +544,21 @@ fn mobile_false_positive_guards() {
         (
             "Info.plist",
             "<key>NSAllowsArbitraryLoads</key>\n<false/>\n",
+            "mobile.ios-ats-disabled",
+        ),
+        (
+            "app.json",
+            "{\"expo\":{\"ios\":{\"infoPlist\":{\"NSAppTransportSecurity\":{\n\"NSAllowsArbitraryLoads\": false}}}}}\n",
+            "mobile.ios-ats-disabled",
+        ),
+        (
+            "app.config.js",
+            "export default { ios: { infoPlist: { NSAppTransportSecurity: { NSAllowsArbitraryLoads: false } } } };\n",
+            "mobile.ios-ats-disabled",
+        ),
+        (
+            "app.config.js",
+            "// NSAllowsArbitraryLoads: true\nexport default {};\n",
             "mobile.ios-ats-disabled",
         ),
         (
