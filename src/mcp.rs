@@ -163,9 +163,9 @@ fn call(params: &Value, server_offline: bool) -> Value {
                 }
                 (Err(message), _) | (_, Err(message)) => return error(&message),
             };
-            let min = match &args["severity"] {
-                Value::Null => Severity::Low,
-                v => match v.as_str().and_then(Severity::parse) {
+            let min = match args.get("severity") {
+                None => Severity::Low,
+                Some(v) => match v.as_str().and_then(Severity::parse) {
                     Some(s) => s,
                     None => {
                         return error(&format!(
@@ -301,7 +301,7 @@ mod tests {
 
     #[test]
     fn a_misspelled_severity_is_an_error_not_low() {
-        for severity in [json!("critcal"), json!(3)] {
+        for severity in [json!("critcal"), json!(3), json!(null)] {
             let r = call(
                 &json!({"name": "scan", "arguments": {"path": ".", "offline": true, "severity": severity}}),
                 false,
@@ -311,6 +311,15 @@ mod tests {
             assert!(text.starts_with("unknown severity"), "{text}");
             assert!(text.contains(&severity.to_string()), "{text}");
         }
+        let dir =
+            std::env::temp_dir().join(format!("safe-anything-mcp-severity-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let r = call(
+            &json!({"name": "scan", "arguments": {"path": dir.to_str().unwrap(), "offline": true}}),
+            false,
+        );
+        assert!(r.get("isError").is_none(), "{r}");
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

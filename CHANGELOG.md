@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- MCP: `scan` refuses an explicit `"severity": null` with the same `unknown severity` error a
+  typo gets, instead of quietly scanning at `low`; a missing `severity` still means `low` (#491 by @anhnt256).
 - Secrets: `secret.telegram-bot-token` now also reports a token right after an escaped `\n`, `\r`
   or `\t` in a quoted string, and a second token after an escape is masked too (#490 by @anhnt256).
 - Secrets: `secret.databricks-token` now also reports a token right after an escaped `\n`, `\r`
