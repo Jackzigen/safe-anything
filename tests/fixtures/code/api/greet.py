@@ -21,3 +21,7 @@ def safe(request):
 
 def plain(request):
     return HttpResponse("ok")
+
+
+def flask_return(request):
+    return f"<p>{request.args['q']}</p>"
