@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Code: `code.xss-inner-html` now also reports `insertAdjacentHTML(position, html)` when the
+  HTML argument is a variable or interpolated template, like the same value assigned to
+  `innerHTML`. A plain static string and a `DOMPurify.sanitize(...)` value stay quiet, as does
+  `insertAdjacentText(...)` (#510 by @anhnt256).
 - Mobile: `mobile.android-debuggable` now also reads `build.gradle` and `build.gradle.kts`,
   reporting `debuggable true`, `debuggable = true` and `isDebuggable = true` inside a `release`
   build type, which ships a debuggable APK. The same line in a `debug` build type stays quiet, and
