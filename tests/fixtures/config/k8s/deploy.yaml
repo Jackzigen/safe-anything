@@ -13,3 +13,12 @@ spec:
         path: /data
     - name: sock-mount
       mountPath: /var/run/docker.sock
+    - name: k3s-sock
+      hostPath:
+        path: /run/k3s/containerd/containerd.sock
+    # - name: crio-sock
+    #   hostPath:
+    #     path: /var/run/crio/crio.sock
+    - {name: crio-flow, hostPath: {path: /var/run/crio/crio.sock}}
+    # - {name: docker-flow, hostPath: {path: /var/run/docker.sock}}
+    # hostPath: {path: /run/k3s/containerd/containerd.sock}

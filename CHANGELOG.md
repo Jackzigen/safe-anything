@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Config: `config.docker-socket-mount` now also reports the k3s containerd socket
+  (`/run/k3s/containerd/containerd.sock`) and the CRI-O socket (`/run/crio/crio.sock`), with or
+  without `/var`, in Compose volumes and Kubernetes `hostPath` (#507 by @slvs26).
 - Code: `code.jwt-none` now also reports Ruby's `JWT.decode(token, key, false)`, where the
   `false` verify argument turns signature checks off. A third argument of `true` and the
   two-argument form stay quiet (#516 by @anhnt256).

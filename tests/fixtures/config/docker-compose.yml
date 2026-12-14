@@ -46,3 +46,14 @@ services:
     image: portainer/agent:2.21.4
     volumes: ["/var/run/docker.sock:/var/run/docker.sock"]
     # volumes: ["/var/run/docker.sock:/var/run/docker.sock"]
+  k3s-agent:
+    image: example/agent:1.0
+    volumes:
+      - /run/k3s/containerd/containerd.sock:/run/containerd/containerd.sock
+      - /var/run/crio/crio.sock:/var/run/crio/crio.sock
+      - ${CRIO_SOCK:-/run/crio/crio.sock}:/var/run/crio/crio.sock
+      - type: bind
+        source: /var/run/k3s/containerd/containerd.sock
+        target: /run/containerd/containerd.sock
+      # - /run/k3s/containerd/containerd.sock:/run/containerd/containerd.sock
+      - /etc/crio/crio.conf:/etc/crio/crio.conf:ro
