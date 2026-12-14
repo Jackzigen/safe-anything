@@ -4,7 +4,7 @@
 
 - CLI: `--list-rules` now refuses an unknown `--fail-on` value with the same
   `unknown --fail-on` error and exit 2 a scan gets, instead of listing the rules;
-  a valid value still lists them (#592).
+  a valid value still lists them (#592 by @Jackzigen).
 - Code: `code.tls-verify-off` now also reports Java's `NoopHostnameVerifier` (`.INSTANCE` or `new`)
   and `ALLOW_ALL_HOSTNAME_VERIFIER`, which accept a certificate for any host name. The import and
   `DefaultHostnameVerifier` stay quiet (#577 by @jay23606).
