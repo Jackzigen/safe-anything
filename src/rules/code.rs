@@ -463,6 +463,18 @@ pub static RULES: &[Rule] = &[
         "Code is evaluated from a string at run time; if any part comes from input, an attacker can run code.",
         "Do not run input with the vm module. Parse data with JSON.parse, or map allowed inputs to functions."
     ),
+    // A string first argument to `setTimeout` / `setInterval` is compiled and run like `eval`.
+    // Only a string that is built (`"show(" + id + ")"`, a template with `${...}`) counts; a
+    // function, or a fixed string, stays quiet.
+    rule!(
+        "code.eval",
+        High,
+        js,
+        r#"(?:^|[^\w.$]|\b(?:window|globalThis|global|self)\.)(?:setTimeout|setInterval)\s*\(\s*(?:["'][^"'\n]*["']\s*\+|`[^`\n]*\$\{)"#,
+        None,
+        "Code is evaluated from a string at run time; if any part comes from input, an attacker can run code.",
+        "Pass a function instead of a string: setTimeout(() => show(id), 100)."
+    ),
     // Python's `exec` runs a whole block of code from a string, the way `eval` runs one
     // expression. Only Python: in JavaScript and Ruby a bare `exec(` is a process call, which
     // `code.command-injection` already covers.

@@ -440,3 +440,7 @@ api/Shell.cs:3 code.command-injection
 api/shell.php:2 code.command-injection
 api/shell.php:3 code.command-injection
 api/shell.php:4 code.command-injection
+web/timers.js:1 code.eval
+web/timers.js:2 code.eval
+web/timers.js:3 code.eval
+web/app.js:116 code.eval
