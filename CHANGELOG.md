@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Code: `code.weak-cipher` now also reports PyCryptodome `DES3.new(...)`, `ARC2.new(...)` and
+  `Blowfish.new(...)`, and `algorithms.TripleDES(...)`, `algorithms.ARC4(...)` and
+  `algorithms.Blowfish(...)` from `cryptography`. `AES.new(...)` and `algorithms.AES(...)` with
+  GCM stay quiet (#513 by @anhnt256).
 - Config: `config.remote-script` now also reports a download piped to `dash`, `ksh` or `node`,
   matching `agent.remote-script`. A look-alike such as `dashboard-cli` stays quiet
   (#502 by @kanalia7355).
