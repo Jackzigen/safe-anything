@@ -261,6 +261,7 @@ api/Users.cs:16 code.tls-verify-off
 api/handler.go:22 code.weak-hash
 api/handler.go:23 code.weak-hash
 api/handler.go:25 code.weak-hash
+api/handler.go:26 code.insecure-cookie
 api/hash.rb:1 code.weak-hash
 api/hash.rb:2 code.weak-hash
 api/views.py:55 code.tls-verify-off

@@ -23,3 +23,4 @@ sum := md5.Sum([]byte(password))
 h2 := sha1.Sum(data)
 sum256 := sha256.Sum256(data)
 sum2 := md5.Sum (data)
+cookie := &http.Cookie{Name: "session", Value: token, Secure: false}
