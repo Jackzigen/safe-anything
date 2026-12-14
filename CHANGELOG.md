@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Config: `config.privileged-container` also reports a GitHub Actions `options: --privileged` on a
+  job or service container (`docker run --privileged` under the hood), as a whole word (#593 by @jay23606).
 - Secrets: `secret.private-key` also reports a PuTTY `.ppk` private key (a `PuTTY-User-Key-File-2:`
   or `-3:` header followed by `Private-Lines:`), encrypted or not (#602 by @jay23606).
 - MCP: `initialize` answers with a protocol version the server supports (`2025-06-18`,

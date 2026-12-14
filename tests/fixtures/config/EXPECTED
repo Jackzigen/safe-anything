@@ -154,6 +154,8 @@ install.ps1:10 config.remote-script
 .github/workflows/ci.yml:260 config.gha-script-injection
 .github/workflows/ci.yml:262 config.gha-script-injection
 .github/workflows/ci.yml:266 config.gha-script-injection
+.github/workflows/ci.yml:271 config.privileged-container
+.github/workflows/ci.yml:275 config.privileged-container
 docker-compose.yml:6 config.docker-socket-mount
 docker-compose.yml:11 config.docker-socket-mount
 docker-compose.yml:13 config.docker-socket-mount

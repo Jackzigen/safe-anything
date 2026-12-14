@@ -484,7 +484,10 @@ pub static RULES: &[Rule] = &[
         "config.privileged-container",
         High,
         yaml,
-        r#"(?m)(?:^[ \t]*(?:-[ \t]+)?|[{,][ \t]*)["']?(?:privileged|allowPrivilegeEscalation)["']?[ \t]*:[ \t]*(?:(?i:true)\b|"(?i:true)"|'(?i:true)')"#,
+        // Also a GitHub Actions `options: --privileged` (a job or service container), which
+        // is the same `docker run --privileged`. The flag must be a whole word. `keep` only
+        // accepts the `options` group in a workflow.
+        r#"(?m)(?:^[ \t]*(?:-[ \t]+)?|[{,][ \t]*)["']?(?:privileged|allowPrivilegeEscalation)["']?[ \t]*:[ \t]*(?:(?i:true)\b|"(?i:true)"|'(?i:true)')|(?P<options>(?:^[ \t]*(?:-[ \t]+)?|[{,][ \t]*)["']?options["']?[ \t]*:[ \t]*[^\n]*?[\s"']--privileged(?:[\s"'}]|$))"#,
         None,
         "A container runs privileged (or may gain privileges), which gives it near-root access to the host.",
         "Remove privileged and set allowPrivilegeEscalation: false; add only the capabilities you need."
@@ -1511,9 +1514,13 @@ pub fn keep(file: &FileInfo, text: &Text, f: &Finding, hcl: &mut HclWalk) -> boo
                 .facts
                 .layout
                 .get_or_insert_with(|| workflow_layout(text));
-            // Not `command: "echo {privileged: true}"`, which only holds the text.
-            rule.find_iter(code)
-                .any(|m| !layout.in_quotes(start + m.start()))
+            // Not `command: "echo {privileged: true}"`, which only holds the text. The
+            // `options:` form is a GitHub Actions container, so other YAML files stay quiet.
+            rule.captures_iter(code).any(|caps| {
+                let options_ok = caps.name("options").is_none() || workflow(file);
+                let m = caps.get(0).expect("group 0 always matches");
+                options_ok && !layout.in_quotes(start + m.start())
+            })
         }
         "config.tf-open-ingress" => {
             let line = text.line(f.line);

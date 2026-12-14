@@ -429,6 +429,57 @@ fn config() {
     check("config");
 }
 
+#[test]
+fn config_privileged_container_in_gha_options() {
+    // A job `container:` and a service with `options: --privileged` run `docker run --privileged`.
+    // The flag is only a whole word in `options:`. The line numbers below are asserted on purpose.
+    let dir = common::TempDir::new("gha-privileged");
+    let mut lines: Vec<String> = vec!["on: push".into(), "jobs:".into()];
+    while lines.len() < 269 {
+        lines.push("  # filler".into());
+    }
+    lines.extend([
+        "  privileged-container:".into(), // 270
+        "    container: { image: node:20, options: --privileged }".into(), // 271
+        "    services:".into(),           // 272
+        "      dind:".into(),             // 273
+        "        image: docker:27-dind".into(), // 274
+        "        options: --name dind --privileged".into(), // 275
+        "  quiet:".into(),                // 276
+        "    container: { image: node:20, options: --cpus 2 --privileged-mode }".into(), // 277
+        "  quoted:".into(),               // 278
+        "    container:".into(),          // 279
+        "      image: node:20".into(),    // 280
+        "      options: \"--privileged\"".into(), // 281
+        "  in-quotes:".into(),            // 282
+        "    note: \"echo {options: --privileged}\"".into(), // 283
+    ]);
+    let workflows = dir.path().join(".github/workflows");
+    std::fs::create_dir_all(&workflows).unwrap();
+    std::fs::write(workflows.join("ci.yml"), lines.join("\n") + "\n").unwrap();
+    // Outside a workflow, `options:` is not a GitHub Actions container: stays quiet.
+    let deploy = dir.path().join("deploy");
+    std::fs::create_dir_all(&deploy).unwrap();
+    std::fs::write(
+        deploy.join("job.yml"),
+        "jobs:\n  run:\n    options: --privileged\n",
+    )
+    .unwrap();
+    let report = safe_anything::scan(dir.path(), &safe_anything::Options::offline()).unwrap();
+    let found: BTreeSet<String> = report
+        .findings
+        .iter()
+        .filter(|f| f.rule == "config.privileged-container")
+        .map(|f| format!("{}:{} {}", f.path, f.line, f.rule))
+        .collect();
+    let expected = BTreeSet::from([
+        ".github/workflows/ci.yml:271 config.privileged-container".to_string(),
+        ".github/workflows/ci.yml:275 config.privileged-container".to_string(),
+        ".github/workflows/ci.yml:281 config.privileged-container".to_string(),
+    ]);
+    assert_eq!(found, expected, "GitHub Actions options: --privileged");
+}
+
 struct Known(&'static [(&'static str, &'static str, &'static str)]);
 
 impl safe_anything::Advisories for Known {

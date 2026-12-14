@@ -265,5 +265,13 @@ jobs:
       { with: { commands: [name: "a",
         "echo ${{ github.head_ref }}"] } },
     ]
+  privileged-container:
+    container:
+      image: node:20
+      options: --privileged
+    services:
+      dind:
+        image: docker:27-dind
+        options: --name dind --privileged
 concurrency:
   group: ci-${{ github.head_ref || github.run_id }}
