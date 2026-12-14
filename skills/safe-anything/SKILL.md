@@ -26,8 +26,10 @@ If neither is available, ask the user to install it (`cargo install safe-anythin
    environment.
 4. A leaked secret is not fixed by deleting the line: tell the user to revoke and rotate it,
    because it stays in git history.
-5. For a false positive the user wants silenced, add `safe-anything:ignore` in a comment on the
-   line or the line above. Never silence a real problem.
+5. For a false positive the user wants silenced, add `safe-anything:ignore` followed by the
+   rule id of that finding (like `# safe-anything:ignore code.weak-hash`) in a comment on the
+   line or the line above, so other findings on that line still show. Never silence a real
+   problem.
 6. Scan again and report what is left.
 
 ## Agent setups

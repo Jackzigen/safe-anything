@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Skill: step 5 now says to silence a false positive with `safe-anything:ignore` plus the
+  rule id of that finding, so other findings on the same line still show (#496 by @anhnt256).
 - Code: `code.insecure-cookie` now also reports Go `http.Cookie` literals with
   `Secure: false` or `HttpOnly: false`, and `.Secure = false` / `.HttpOnly = false`
   assignments. `Secure: true, HttpOnly: true` stays quiet (#515 by @anhnt256).
