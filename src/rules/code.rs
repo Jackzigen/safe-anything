@@ -507,7 +507,7 @@ pub static RULES: &[Rule] = &[
         "code.command-injection",
         High,
         py,
-        r#"\bshell\s*=\s*True|\b(?:os\.(?:system|popen)|subprocess\.(?:getoutput|getstatusoutput))\s*\(\s*(?:f["']|[A-Za-z_]|["'][^"']*["']\s*[+%]|(?:"""(?:[^"]|"[^"]|""[^"])*"""|'''(?:[^']|'[^']|''[^'])*''')\s*[+%])"#,
+        r#"\bshell\s*=\s*True|\b(?:os\.(?:system|popen)|subprocess\.(?:getoutput|getstatusoutput)|asyncio\.create_subprocess_shell)\s*\(\s*(?:f["']|[A-Za-z_]|["'][^"']*["']\s*[+%]|(?:"""(?:[^"]|"[^"]|""[^"])*"""|'''(?:[^']|'[^']|''[^'])*''')\s*[+%])"#,
         Some(r#"^\w+\.\w+\s*\(\s*(?i:rb|br|r|b|u)(?:"(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*')\s*\)"#),
         CMD_MSG,
         CMD_FIX

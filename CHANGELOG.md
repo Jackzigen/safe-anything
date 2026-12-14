@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Code: `code.command-injection` in Python now also reports `asyncio.create_subprocess_shell(...)`
+  with a dynamic command, like `os.system(...)`; `create_subprocess_exec(...)` and fixed strings
+  stay quiet (#520 by @anhnt256).
 - Skill: step 5 now says to silence a false positive with `safe-anything:ignore` plus the
   rule id of that finding, so other findings on the same line still show (#496 by @anhnt256).
 - Code: `code.insecure-cookie` now also reports Go `http.Cookie` literals with
