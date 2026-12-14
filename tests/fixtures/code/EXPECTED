@@ -408,3 +408,4 @@ api/index.php:27 code.unsafe-deserialization
 api/users_controller.rb:13 code.eval
 api/users_controller.rb:14 code.eval
 api/users_controller.rb:15 code.jwt-none
+api/handler.go:27 code.tls-verify-off

@@ -1018,7 +1018,7 @@ pub static RULES: &[Rule] = &[
         "code.tls-verify-off",
         Medium,
         code,
-        r#"rejectUnauthorized\s*:\s*false|NODE_TLS_REJECT_UNAUTHORIZED\s*=\s*['"]?0|\bverify\s*=\s*False\b|InsecureSkipVerify\s*:\s*true|CURLOPT_SSL_VERIFY(?:PEER|HOST)\s*,\s*(?:false|0)\b|['"](?:verify_peer|verify_peer_name)['"]\s*=>\s*false\b|\bClient\s*\(\s*\[[^\]]*['"]verify['"]\s*=>\s*false\b|ServerCertificate(?:Custom)?ValidationCallback\s*=[^;]*=>\s*true|\bDangerousAcceptAnyServerCertificateValidator\b|(?:[^=!<>]=|=>|[\w"']:)\s*(?:::)?(?:OpenSSL::SSL::VERIFY_NONE|ssl\.CERT_NONE)\b|ssl\._create_unverified_context\s*\(|\bcheck_hostname\s*=\s*False\b"#,
+        r#"rejectUnauthorized\s*:\s*false|NODE_TLS_REJECT_UNAUTHORIZED\s*=\s*['"]?0|\bverify\s*=\s*False\b|InsecureSkipVerify\s*[:=]\s*true\b|CURLOPT_SSL_VERIFY(?:PEER|HOST)\s*,\s*(?:false|0)\b|['"](?:verify_peer|verify_peer_name)['"]\s*=>\s*false\b|\bClient\s*\(\s*\[[^\]]*['"]verify['"]\s*=>\s*false\b|ServerCertificate(?:Custom)?ValidationCallback\s*=[^;]*=>\s*true|\bDangerousAcceptAnyServerCertificateValidator\b|(?:[^=!<>]=|=>|[\w"']:)\s*(?:::)?(?:OpenSSL::SSL::VERIFY_NONE|ssl\.CERT_NONE)\b|ssl\._create_unverified_context\s*\(|\bcheck_hostname\s*=\s*False\b"#,
         None,
         "TLS certificate checks are turned off, so anyone on the network can read or change the traffic.",
         "Keep verification on; for a private CA, pass its certificate (ca / verify=path) instead of disabling checks."

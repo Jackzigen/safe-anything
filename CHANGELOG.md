@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Code: `code.tls-verify-off` now also reports Go's `cfg.InsecureSkipVerify = true` set as a
+  field after the `tls.Config` is made, not only the struct-literal form. Setting it to `false`
+  and comparing with `== true` stay quiet (#512 by @anhnt256).
 - Config: `config.docker-socket-mount` now also reports the k3s containerd socket
   (`/run/k3s/containerd/containerd.sock`) and the CRI-O socket (`/run/crio/crio.sock`), with or
   without `/var`, in Compose volumes and Kubernetes `hostPath` (#507 by @slvs26).
