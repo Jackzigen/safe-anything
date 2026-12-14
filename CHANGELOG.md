@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Mobile: `mobile.webview-file-access` in Java and Kotlin now needs `= true` or
+  `setAllow...FromFileURLs(true)`, so a getter read, a trailing comment or a log string that names
+  the setting is no longer a high finding. The bare React Native prop is still read in `js`, `jsx`,
+  `ts` and `tsx` files (#498 by @seuthootDev).
 - Agent: `agent.sensitive-file-access` now also reports `~/.gnupg` and the Azure CLI token caches
   `~/.azure/msal_token_cache.json` and `~/.azure/accessTokens.json` (also as `$HOME` or `${HOME}`).
   Instructions that forbid them, and project folders such as `./.gnupg-test/`, stay quiet (#508 by @luciertanner).

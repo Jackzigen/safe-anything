@@ -25,8 +25,8 @@ fn net_config(f: &FileInfo) -> bool {
 fn android_code(f: &FileInfo) -> bool {
     f.ext_in(&["java", "kt"])
 }
-fn webview_code(f: &FileInfo) -> bool {
-    f.ext_in(&["java", "kt", "js", "jsx", "ts", "tsx"])
+fn js_code(f: &FileInfo) -> bool {
+    f.ext_in(&["js", "jsx", "ts", "tsx"])
 }
 fn plist(f: &FileInfo) -> bool {
     f.ext == "plist"
@@ -105,10 +105,22 @@ pub static RULES: &[Rule] = &[
         "Native methods are exposed to JavaScript in a WebView; any page it loads can call them.",
         "Load only trusted local content in that WebView, or remove the bridge."
     ),
+    // Java and Kotlin: only the setter call or `= true` turns it on; a bare name is a getter read,
+    // a comment or a string there.
     rule!(
         "mobile.webview-file-access",
         High,
-        webview_code,
+        android_code,
+        r"setAllow(?:Universal|File)AccessFromFileURLs\s*\(\s*true\b|\ballow(?:Universal|File)AccessFromFileURLs\s*=\s*true\b",
+        None,
+        "A WebView lets file:// pages read other files and origins.",
+        "Leave these settings false (the default)."
+    ),
+    // React Native: a bare `<WebView allowFileAccessFromFileURLs />` prop is `true`.
+    rule!(
+        "mobile.webview-file-access",
+        High,
+        js_code,
         r"(?m)setAllow(?:Universal|File)AccessFromFileURLs\s*\(\s*true|\ballow(?:Universal|File)AccessFromFileURLs(?:\s*=\s*(?:\{\s*true\s*\}|true\b)|[ \t]*(?:/>|>|$)|[ \t]+[a-zA-Z_])",
         None,
         "A WebView lets file:// pages read other files and origins.",

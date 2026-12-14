@@ -547,6 +547,21 @@ fn mobile_false_positive_guards() {
             "mobile.ios-ats-disabled",
         ),
         (
+            "Viewer.kt",
+            "webView.settings.javaScriptEnabled = true // allowFileAccessFromFileURLs stays off\n",
+            "mobile.webview-file-access",
+        ),
+        (
+            "Viewer.kt",
+            "val fileAccess = webView.settings.allowFileAccessFromFileURLs\n",
+            "mobile.webview-file-access",
+        ),
+        (
+            "Viewer.kt",
+            "Log.d(TAG, \"allowUniversalAccessFromFileURLs is off\")\n",
+            "mobile.webview-file-access",
+        ),
+        (
             "app.json",
             "{\"expo\":{\"ios\":{\"infoPlist\":{\"NSAppTransportSecurity\":{\n\"NSAllowsArbitraryLoads\": false}}}}}\n",
             "mobile.ios-ats-disabled",
