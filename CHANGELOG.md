@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Code: `code.insecure-random` now also reports PHP's `rand()`, `mt_rand()`, `uniqid()`,
+  `lcg_value()` and `str_shuffle()` when the value gets a secret-like name (`$resetToken`,
+  `'otp' =>`, `$config['csrf_token'] =`), in any letter case. `random_int()` and `random_bytes()`
+  stay quiet (#608 by @cykaan).
 - Secrets: `secret.doppler-token` now also reports a Doppler personal token right after an escaped `\n`, `\r`
   or `\t` in a quoted string, like the other provider rules (#591 by @cykaan).
 - Secrets: `secret.postman-api-key` now also reports a Postman API key right after an escaped `\n`, `\r`

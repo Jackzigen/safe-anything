@@ -415,3 +415,12 @@ api/users_controller.rb:13 code.eval
 api/users_controller.rb:14 code.eval
 api/users_controller.rb:15 code.jwt-none
 api/handler.go:27 code.tls-verify-off
+api/random_tokens.php:2 code.insecure-random
+api/random_tokens.php:3 code.insecure-random
+api/random_tokens.php:4 code.insecure-random
+api/random_tokens.php:5 code.insecure-random
+api/random_tokens.php:6 code.insecure-random
+api/random_tokens.php:12 code.insecure-random
+api/random_tokens.php:15 code.insecure-random
+api/random_tokens.php:16 code.insecure-random
+api/random_tokens.php:18 code.insecure-random
