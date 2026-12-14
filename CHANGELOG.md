@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- MCP: `initialize` answers with a protocol version the server supports (`2025-06-18`,
+  `2025-03-26` or `2024-11-05`) instead of echoing back whatever the client sent; an unknown
+  or missing version gets `2025-06-18` (#492 by @anhnt256).
 - MCP: `scan` refuses an explicit `"severity": null` with the same `unknown severity` error a
   typo gets, instead of quietly scanning at `low`; a missing `severity` still means `low` (#491 by @anhnt256).
 - Secrets: `secret.telegram-bot-token` now also reports a token right after an escaped `\n`, `\r`
